@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace AcousticLink.App.Signals;
 
 public sealed partial class FdmFrameSynchronizer
@@ -21,13 +23,15 @@ public sealed partial class FdmFrameSynchronizer
         private int coarseCount, intermediateCount, fineCount, regionCount, windowCount;
         private int? firstRegion, lastRegion;
         private bool refining, previousCellOpen, ambiguous;
-        private int lastAccepted = -1;
+        private int firstAccepted = -1, lastAccepted = -1;
         private Probe? left;
         private Probe right;
         private Candidate? common, bestA, bestB;
         private Candidate? previousA, previousB, earlierA, earlierB, earlierCommonA, earlierCommonB;
         private FdmSynchronizationResult? recovered;
         public int EvaluatedStarts => coarseCount + intermediateCount + fineCount;
+        public int SafeDiscardStart(bool discardAmbiguousGroup) =>
+            Math.Max(0, firstAccepted < 0 || discardAmbiguousGroup ? searchedThrough : Math.Min(searchedThrough, firstAccepted));
 
         private readonly record struct Probe(FdmPreambleCorrelation A, FdmPreambleCorrelation B)
         {
@@ -63,6 +67,12 @@ public sealed partial class FdmFrameSynchronizer
             int dataBits, CancellationToken token)
         {
             int budget = final ? int.MaxValue : Math.Clamp(added / Math.Max(1, rate / 1000), 1, 50);
+            // A igual cantidad de inicios, una cabecera válida cuesta más que un descarte
+            // temprano. En callbacks cortos reservar tiempo para el consumo de la cola.
+            long deadline = !final && added < rate / 40
+                ? Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * Math.Clamp(added / (2d * rate), .002, .008))
+                : long.MaxValue;
+            bool TimeSliceSpent() => deadline != long.MaxValue && Stopwatch.GetTimestamp() >= deadline;
             while (last >= 0 && last > searchedThrough && incompleteEdge != last)
             {
                 token.ThrowIfCancellationRequested();
@@ -73,6 +83,7 @@ public sealed partial class FdmFrameSynchronizer
                     if (end > last && !final) break;
                     cellEnd = Math.Min(end, last);
                     left ??= Examine(samples, start, false);
+                    if (TimeSliceSpent()) break;
                     right = cellEnd == start ? left.Value : Examine(samples, cellEnd, false);
                     bool open = left.Value.Promising || right.Promising;
                     int middle = At(cellMs + CellMilliseconds / 2);
@@ -93,13 +104,14 @@ public sealed partial class FdmFrameSynchronizer
 
                 while (refining)
                 {
-                    if (budget == 0) return Result(samples, false, dataBits, token);
-                    int position = Math.Min(At(fineMs++), cellEnd);
+                    if (budget == 0 || TimeSliceSpent()) return Result(samples, false, dataBits, token);
+                    int position = Math.Min(At(fineMs), cellEnd);
+                    if (owner.Evaluate(samples, rate, position, tally, token, this) is { } candidate)
+                        Add(candidate);
+                    fineMs++;
                     lastFine = position;
                     fineCount++;
                     budget--;
-                    if (owner.Evaluate(samples, rate, position, tally, token, this) is { } candidate)
-                        Add(candidate);
                     refining = position != cellEnd;
                 }
 
@@ -107,6 +119,7 @@ public sealed partial class FdmFrameSynchronizer
                 if (cellEnd == last && final) { incompleteEdge = last; break; }
                 cellMs += CellMilliseconds;
                 left = right;
+                if (TimeSliceSpent()) break;
             }
             return Result(samples, final, dataBits, token);
         }
@@ -178,6 +191,7 @@ public sealed partial class FdmFrameSynchronizer
 
         private void Add(Candidate candidate)
         {
+            if (firstAccepted < 0) firstAccepted = candidate.Position;
             if (lastAccepted >= 0 && candidate.Position - lastAccepted > step) ambiguous = true;
             lastAccepted = candidate.Position;
             if (ambiguous) return;

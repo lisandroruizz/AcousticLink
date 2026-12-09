@@ -223,6 +223,7 @@ public sealed partial class FdmFrameSynchronizer
         private bool finePending;
         private FdmSynchronizationResult? cached;
         public int EvaluatedStarts => correlation?.EvaluatedStarts ?? tally.Evaluated;
+        internal int? SafeDiscardStart(bool discardAmbiguousGroup) => correlation?.SafeDiscardStart(discardAmbiguousGroup);
         internal HeaderSearch(FdmFrameSynchronizer owner, int rate)
         {
             if (rate <= 2 * FdmToneMixer.ChannelBBit1Frequency) throw new ArgumentOutOfRangeException(nameof(rate));

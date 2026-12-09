@@ -33,6 +33,7 @@ public sealed class IncrementalFdmTextReceiver : IIncrementalTextReceiver
     public int Count { get; private set; }
     public int Capacity => samples.Length;
     public int EvaluatedHeaderStarts => search.EvaluatedStarts;
+    internal int? SafeDiscardStart => search.SafeDiscardStart(Current?.Result.Synchronization.IsAmbiguous == true);
     public int DetectedSymbolPairs { get; private set; }
     public LiveFdmReception? Current { get; private set; }
 

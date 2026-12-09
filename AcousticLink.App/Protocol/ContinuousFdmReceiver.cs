@@ -73,6 +73,8 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         {
             token.ThrowIfCancellationRequested();
             int n = Math.Min(samples.Length, Math.Max(1, rate / 20));
+            if (n > Capacity - count)
+                throw new InvalidOperationException("La búsqueda no alcanzó a cerrar una región dentro del límite de audio conservado.");
             samples[..n].CopyTo(buffer.AsSpan(count)); count += n; ReceivedSamples += n;
             reader.Append(samples[..n], token); samples = samples[n..];
             Advance(token);
@@ -83,11 +85,13 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         var sync = Current!.Result.Synchronization;
         if (sync.DataStartSeconds is not double start)
         {
-            if (count >= rate * 5 && !sync.HasPendingSearch)
-                Rebase(count - (int)Math.Ceiling(rate * OverlapSeconds), token);
-            // Un patrón sin marcador puede mantener trabajo pendiente durante toda la búsqueda.
-            else if (count >= rate * 6)
-                Rebase(count - (int)Math.Ceiling(rate * OverlapSeconds), token);
+            if (count >= rate * (sync.HasPendingSearch ? 6 : 5))
+            {
+                int discard = count - (int)Math.Ceiling(rate * OverlapSeconds);
+                if (reader.SafeDiscardStart is int safe) discard = Math.Min(discard, safe);
+                // No rearmar por cada bloque cuando el cursor todavía está poniéndose al día.
+                if (discard >= rate / 2) Rebase(discard, token);
+            }
             return;
         }
         if (nextHeader is null)
@@ -111,7 +115,10 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         {
             Finish(count, token);
             // Conservar el solapamiento que pueda contener una cabecera nueva todavía incompleta.
-            Rebase(Math.Max(nextHeaderOffset, count - (int)Math.Ceiling(rate * OverlapSeconds)), token);
+            int discard = Math.Max(nextHeaderOffset, count - (int)Math.Ceiling(rate * OverlapSeconds));
+            if (nextHeader.SafeDiscardStart(following.IsAmbiguous) is int safe)
+                discard = Math.Min(discard, nextHeaderOffset + safe);
+            Rebase(discard, token);
         }
     }
     private void Finish(int end, CancellationToken token)
