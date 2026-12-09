@@ -29,7 +29,6 @@ public sealed class IncrementalFdmTextReceiver : IIncrementalTextReceiver
     private readonly List<BfskSymbolResult> a = [], b = [];
     private FdmSynchronizationResult? synchronization;
     private FdmTextChannelResult? resultA, resultB;
-    private int nextSymbol;
     private bool completed;
     public int Count { get; private set; }
     public int Capacity => samples.Length;
@@ -80,10 +79,13 @@ public sealed class IncrementalFdmTextReceiver : IIncrementalTextReceiver
     {
         var prefix = samples.AsSpan(0, Count);
         var sync = lockFirstHeader && synchronization?.DataStartSeconds is not null ? synchronization : search.Advance(prefix, final, token);
-        if (synchronization?.StartSeconds != sync.StartSeconds || synchronization?.ChannelA?.HeaderValid != sync.ChannelA?.HeaderValid
-            || synchronization?.ChannelB?.HeaderValid != sync.ChannelB?.HeaderValid)
+        if (synchronization?.StartFor(true) != sync.StartFor(true) || synchronization?.ChannelA?.HeaderValid != sync.ChannelA?.HeaderValid)
         {
-            a.Clear(); b.Clear(); nextSymbol = 0; resultA = resultB = null;
+            a.Clear(); resultA = null;
+        }
+        if (synchronization?.StartFor(false) != sync.StartFor(false) || synchronization?.ChannelB?.HeaderValid != sync.ChannelB?.HeaderValid)
+        {
+            b.Clear(); resultB = null;
         }
         synchronization = sync;
         if (final || sync.DataStartSeconds is null)
@@ -93,17 +95,22 @@ public sealed class IncrementalFdmTextReceiver : IIncrementalTextReceiver
             if (!final) result = result with { ChannelA = MarkPending(result.ChannelA), ChannelB = MarkPending(result.ChannelB) };
             return Current = new(result, Count, final, Status(result.ChannelA, final), Status(result.ChannelB, final));
         }
-        double start = sync.DataStartSeconds.Value;
+        double startA = sync.DataStartFor(true)!.Value;
+        double startB = sync.DataStartFor(false)!.Value;
         resultA ??= Initial(sync.ChannelA!.HeaderValid, true);
         resultB ??= Initial(sync.ChannelB!.HeaderValid, false);
-        while ((Needs(resultA, a.Count) || Needs(resultB, b.Count)) &&
-            Math.Round(start * rate + (nextSymbol + 1) * FdmSequenceDecoder.SymbolDurationSeconds * rate) <= Count)
+        while (Ready(resultA, a.Count, startA) || Ready(resultB, b.Count, startB))
         {
             token.ThrowIfCancellationRequested();
-            var pair = decoder.DecodeMessageSymbol(prefix, rate, start, nextSymbol, token); DetectedSymbolPairs++;
-            if (Needs(resultA, a.Count)) { a.Add(pair.ChannelA.Symbols[0]); resultA = Read(a, true); }
-            if (Needs(resultB, b.Count)) { b.Add(pair.ChannelB.Symbols[0]); resultB = Read(b, false); }
-            nextSymbol++;
+            bool readA = Ready(resultA, a.Count, startA);
+            bool readB = Ready(resultB, b.Count, startB);
+            var pair = decoder.DecodeMessageSymbol(prefix, rate, readA ? startA : startB, readA ? a.Count : b.Count, token);
+            DetectedSymbolPairs++;
+            if (readB && (!readA || startA == startB && a.Count == b.Count))
+            {
+                b.Add(pair.ChannelB.Symbols[0]); resultB = Read(b, false);
+            }
+            if (readA) { a.Add(pair.ChannelA.Symbols[0]); resultA = Read(a, true); }
         }
         var reception = new FdmTextReceiveResult(sync, MarkPending(resultA), MarkPending(resultB));
         return Current = new(reception, Count, false, Status(resultA, false), Status(resultB, false));
@@ -120,6 +127,8 @@ public sealed class IncrementalFdmTextReceiver : IIncrementalTextReceiver
         int original = result.ByteLength is int length ? 8 + 8 * length + 32 : 8;
         return count < (hamming ? original / 4 * 7 : original);
     }
+    private bool Ready(FdmTextChannelResult result, int count, double start) => Needs(result, count) &&
+        Math.Round(start * rate + (count + 1) * FdmSequenceDecoder.SymbolDurationSeconds * rate) <= Count;
     private static FdmTextChannelResult MarkPending(FdmTextChannelResult channel) => channel with
     { IsReceiving = channel.State is FdmTextReceiveState.Truncated or FdmTextReceiveState.HeaderNotSynchronized };
     private static string Status(FdmTextChannelResult channel, bool final) => channel.State switch

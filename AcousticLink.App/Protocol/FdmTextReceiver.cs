@@ -8,6 +8,8 @@ public enum FdmTextReceiveState
     Truncated, InconclusiveBits, CrcIncorrect, InvalidUtf8
 }
 
+public sealed record FdmEarlierBlockAttempt(int StartSample, FdmTextReceiveState State, bool? CrcValid, bool Selected);
+
 public sealed record FdmTextChannelResult(FdmTextReceiveState State, bool HeaderValid, int? ByteLength,
     bool? CrcValid, string? Text, BfskSequenceResult? Block, string Reason)
 {
@@ -16,6 +18,7 @@ public sealed record FdmTextChannelResult(FdmTextReceiveState State, bool Header
     public bool ErasureRecoveryEnabled { get; init; }
     public Hamming74DecodeResult? HammingDiagnostics { get; init; }
     public bool HammingCoversCompleteBlock { get; init; }
+    public FdmEarlierBlockAttempt? EarlierBlockAttempt { get; init; }
 }
 
 public sealed record FdmTextReceiveResult(FdmSynchronizationResult Synchronization,
@@ -53,11 +56,53 @@ public sealed class FdmTextReceiver
             { UsesHamming = useHamming, ErasureRecoveryEnabled = useHamming && recoverErasures };
             return new(sync, failed, failed);
         }
-        var a = useHamming ? ReadProtectedChannel(samples, sampleRate, sync.DataStartSeconds.Value, sync.ChannelA!.HeaderValid, true, token, recoverErasures)
-            : ReadChannel(samples, sampleRate, sync.DataStartSeconds.Value, sync.ChannelA!.HeaderValid, true, token);
-        var b = useHamming ? ReadProtectedChannel(samples, sampleRate, sync.DataStartSeconds.Value, sync.ChannelB!.HeaderValid, false, token, recoverErasures)
-            : ReadChannel(samples, sampleRate, sync.DataStartSeconds.Value, sync.ChannelB!.HeaderValid, false, token);
+        double startA = sync.DataStartFor(true)!.Value;
+        double startB = sync.DataStartFor(false)!.Value;
+        var a = ReadAt(samples, sampleRate, startA, sync.ChannelA!.HeaderValid, true, token, useHamming, recoverErasures);
+        var b = ReadAt(samples, sampleRate, startB, sync.ChannelB!.HeaderValid, false, token, useHamming, recoverErasures);
+        if (sync.Criterion == FdmSynchronizationCriterion.Advanced)
+        {
+            (a, sync) = TryEarlier(samples, sampleRate, sync, a, true, token, useHamming, recoverErasures);
+            (b, sync) = TryEarlier(samples, sampleRate, sync, b, false, token, useHamming, recoverErasures);
+        }
         return new(sync, a, b);
+    }
+
+    private FdmTextChannelResult ReadAt(ReadOnlySpan<float> samples, int rate, double start, bool header,
+        bool channelA, CancellationToken token, bool hamming, bool erasures) => hamming
+        ? ReadProtectedChannel(samples, rate, start, header, channelA, token, erasures)
+        : ReadChannel(samples, rate, start, header, channelA, token);
+
+    private (FdmTextChannelResult, FdmSynchronizationResult) TryEarlier(ReadOnlySpan<float> samples, int rate,
+        FdmSynchronizationResult sync, FdmTextChannelResult result, bool channelA, CancellationToken token, bool hamming, bool erasures)
+    {
+        int? position = channelA ? sync.EarlierStartA : sync.EarlierStartB;
+        if (result.State != FdmTextReceiveState.Truncated || result.ByteLength is not int length || position is not int startSample)
+            return (result, sync);
+        double start = startSample / (double)rate;
+        double data = start + FdmBitstreamGenerator.HeaderBits * FdmSequenceDecoder.SymbolDurationSeconds;
+        int bits = 8 + length * 8 + MessageCodec.CrcBytes * 8;
+        if (!Fits(samples.Length, rate, data, hamming ? bits / 4 * 7 : bits) || sync.State == FdmSynchronizationState.Complete &&
+            Math.Abs(startSample - Math.Round(sync.StartFor(!channelA)!.Value * rate)) > FdmSequenceDecoder.SymbolDurationSeconds * rate)
+            return (result, sync);
+        var alternative = ReadAt(samples, rate, data, true, channelA, token, hamming, erasures);
+        bool selectedEarlier = alternative.State == FdmTextReceiveState.Valid && alternative.ByteLength == length;
+        var attempt = new FdmEarlierBlockAttempt(startSample, alternative.State, alternative.CrcValid, selectedEarlier);
+        if (!selectedEarlier) return (result with { EarlierBlockAttempt = attempt }, sync);
+        var header = decoder.DecodeHeaders(samples, rate, start, token);
+        var updated = new FdmSynchronizedChannel(true, channelA ? header.ChannelA : header.ChannelB,
+            (channelA ? sync.ChannelA : sync.ChannelB)!.Data) { StartSeconds = start };
+        var search = sync.SearchDiagnostics!;
+        var acquisition = search.Acquisition!;
+        var selected = FdmFrameSynchronizer.DescribeCorrelation(updated, rate);
+        return (alternative with { EarlierBlockAttempt = attempt,
+            Reason = alternative.Reason + " Bloque completo en la posición adyacente ya aceptada." },
+            sync with
+            {
+                ChannelA = channelA ? updated : sync.ChannelA, ChannelB = channelA ? sync.ChannelB : updated,
+                StartSeconds = Math.Min(sync.StartSeconds!.Value, start), DataStartSeconds = Math.Min(sync.DataStartSeconds!.Value, data),
+                SearchDiagnostics = search with { Acquisition = channelA ? acquisition with { SelectedA = selected } : acquisition with { SelectedB = selected } }
+            });
     }
 
     private FdmTextChannelResult ReadChannel(ReadOnlySpan<float> samples, int rate, double start,

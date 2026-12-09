@@ -35,6 +35,7 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
     private readonly int rate;
     private readonly bool hamming, erasures;
     private readonly FdmFrameSynchronizer synchronizer;
+    private double OverlapSeconds => synchronizer.Criterion == FdmSynchronizationCriterion.Advanced ? 2.8 : 2.6;
     private float[] buffer;
     private int count;
     private long origin, nextId;
@@ -82,12 +83,17 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         var sync = Current!.Result.Synchronization;
         if (sync.DataStartSeconds is not double start)
         {
-            if (count >= rate * 5) Rebase(count - (int)Math.Ceiling(rate * 2.6), token);
+            if (count >= rate * 5 && !sync.HasPendingSearch)
+                Rebase(count - (int)Math.Ceiling(rate * OverlapSeconds), token);
+            // Un patrón sin marcador puede mantener trabajo pendiente durante toda la búsqueda.
+            else if (count >= rate * 6)
+                Rebase(count - (int)Math.Ceiling(rate * OverlapSeconds), token);
             return;
         }
         if (nextHeader is null)
         {
-            nextHeaderOffset = (int)Math.Round(start * rate);
+            double lastDataStart = Math.Max(start, Math.Max(sync.DataStartFor(true)!.Value, sync.DataStartFor(false)!.Value));
+            nextHeaderOffset = (int)Math.Round(lastDataStart * rate);
             nextHeader = synchronizer.CreateHeaderSearch(rate);
         }
         var following = nextHeader.Advance(buffer.AsSpan(nextHeaderOffset, count - nextHeaderOffset), false, token);
@@ -98,12 +104,14 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         }
         bool Pending(FdmTextChannelResult c) => c.HeaderValid && c.IsReceiving;
         bool done = !Pending(Current.Result.ChannelA) && !Pending(Current.Result.ChannelB);
-        int maximumEnd = (int)Math.Round((sync.StartSeconds!.Value + (hamming ? FdmTextFrameBuilder.MaximumProtectedFrameBits : FdmTextFrameBuilder.MaximumFrameBits) * .1) * rate);
+        int maximumEnd = (int)Math.Round((nextHeaderOffset / (double)rate +
+            ((hamming ? FdmTextFrameBuilder.MaximumProtectedFrameBits : FdmTextFrameBuilder.MaximumFrameBits) - FdmBitstreamGenerator.HeaderBits)
+            * FdmSequenceDecoder.SymbolDurationSeconds) * rate);
         if (done || count >= maximumEnd)
         {
             Finish(count, token);
             // Conservar el solapamiento que pueda contener una cabecera nueva todavía incompleta.
-            Rebase(Math.Max(nextHeaderOffset, count - (int)Math.Ceiling(rate * 2.6)), token);
+            Rebase(Math.Max(nextHeaderOffset, count - (int)Math.Ceiling(rate * OverlapSeconds)), token);
         }
     }
     private void Finish(int end, CancellationToken token)

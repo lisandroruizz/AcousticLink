@@ -1,9 +1,11 @@
 namespace AcousticLink.App.Signals;
 
 public enum FdmSynchronizationState { Failed, Partial, Complete }
+public enum FdmSynchronizationCriterion { Reference, Soft, Advanced }
 
 public sealed record FdmSynchronizedChannel(bool HeaderValid, BfskSequenceResult Header, BfskSequenceResult Data)
 {
+    public double? StartSeconds { get; init; }
     public int? ToleratedPreambleErasures => HeaderValid
         ? Header.Symbols.Take(BfskFrameBuilder.Preamble.Length).Count(symbol => symbol.Detection.Bit is null)
         : null;
@@ -11,7 +13,10 @@ public sealed record FdmSynchronizedChannel(bool HeaderValid, BfskSequenceResult
 
 // Cuenta posiciones evaluadas (incluido el refinamiento), no tramas ni mensajes.
 public sealed record FdmHeaderSearchDiagnostics(int EvaluatedPositions, int PositionsWithExactMarker,
-    int AcceptedPositions, int AcceptedChannelHeaders, int ChannelsOverErasureLimit);
+    int AcceptedPositions, int AcceptedChannelHeaders, int ChannelsOverErasureLimit)
+{
+    public FdmAcquisitionDiagnostics? Acquisition { get; init; }
+}
 
 public sealed record FdmHeaderRanking(double ConventionalScore, double? MeanErasureSupport, int SupportedErasures,
     int ReferenceStartSample, int SelectedStartSample);
@@ -22,9 +27,16 @@ public sealed record FdmSynchronizationResult(FdmSynchronizationState State, dou
     public bool IsAmbiguous { get; init; }
     public FdmHeaderSearchDiagnostics? SearchDiagnostics { get; init; }
     public FdmHeaderRanking? Ranking { get; init; }
+    public FdmSynchronizationCriterion Criterion { get; init; }
+    public bool HasPendingSearch { get; init; }
+    internal int? EarlierStartA { get; init; }
+    internal int? EarlierStartB { get; init; }
+    public double? StartFor(bool channelA) => (channelA ? ChannelA : ChannelB)?.StartSeconds ?? StartSeconds;
+    public double? DataStartFor(bool channelA) => StartFor(channelA) +
+        FdmBitstreamGenerator.HeaderBits * FdmSequenceDecoder.SymbolDurationSeconds;
 }
 
-public sealed class FdmFrameSynchronizer
+public sealed partial class FdmFrameSynchronizer
 {
     // Misma estrategia temporal del sincronizador BFSK: búsqueda a 20 ms y ajuste a 1 ms.
     private const double CoarseStepSeconds = 0.02;
@@ -38,10 +50,13 @@ public sealed class FdmFrameSynchronizer
     internal FdmSequenceDecoder Decoder => decoder;
     private readonly int erasureLimit;
     private readonly bool useSoftEvidence;
+    public FdmSynchronizationCriterion Criterion { get; }
     private sealed record Candidate(int Position, bool ValidA, bool ValidB, int Erasures, double Score,
         int ErasedA, int ErasedB, int SupportedA, int SupportedB, double Support)
     {
         public int ValidChannels => (ValidA ? 1 : 0) + (ValidB ? 1 : 0);
+        public double ScoreA { get; init; }
+        public double ScoreB { get; init; }
     }
 
     private sealed class SearchTally
@@ -59,13 +74,19 @@ public sealed class FdmFrameSynchronizer
 
     // Mismo buscador en modo estricto para comparar sobre las mismas muestras.
     public FdmFrameSynchronizer(bool toleratePreambleErasures, FdmToneDetector? detector = null, bool useSoftEvidence = false)
+        : this(useSoftEvidence ? FdmSynchronizationCriterion.Soft : FdmSynchronizationCriterion.Reference,
+            detector, toleratePreambleErasures) { }
+
+    public FdmFrameSynchronizer(FdmSynchronizationCriterion criterion, FdmToneDetector? detector = null,
+        bool toleratePreambleErasures = true)
     {
-        if (useSoftEvidence && !toleratePreambleErasures)
-            throw new ArgumentException("La clasificación blanda requiere el preámbulo tolerante.", nameof(useSoftEvidence));
+        if (!Enum.IsDefined(criterion) || criterion != FdmSynchronizationCriterion.Reference && !toleratePreambleErasures)
+            throw new ArgumentException("El criterio requiere un preámbulo tolerante.", nameof(criterion));
         this.detector = detector ?? new FdmToneDetector();
         decoder = new FdmSequenceDecoder(this.detector);
         erasureLimit = toleratePreambleErasures ? MaximumPreambleErasures : 0;
-        this.useSoftEvidence = useSoftEvidence;
+        Criterion = criterion;
+        useSoftEvidence = criterion == FdmSynchronizationCriterion.Soft;
     }
 
     public FdmSynchronizationResult Find(ReadOnlySpan<float> samples, int sampleRate, int dataBitCount,
@@ -92,8 +113,11 @@ public sealed class FdmFrameSynchronizer
         double requiredSamples = Math.Round((HeaderBits.Length + dataBitCount) * step);
         var tally = new SearchTally();
         if (requiredSamples > samples.Length)
-            return Failure("Grabación insuficiente o truncada para las tramas esperadas.", tally);
+            return Failure("Grabación insuficiente o truncada para las tramas esperadas.", tally) with { Criterion = Criterion };
         int lastStart = samples.Length - (int)requiredSamples;
+        if (Criterion == FdmSynchronizationCriterion.Advanced)
+            return new CorrelationSearch(this, sampleRate).Advance(samples, lastStart, true, samples.Length,
+                dataBitCount, cancellationToken);
         int coarseStep = Math.Max(1, (int)Math.Round(CoarseStepSeconds * sampleRate));
         int fineStep = Math.Max(1, (int)Math.Round(FineStepSeconds * sampleRate));
         var groups = new List<Candidate>();
@@ -110,8 +134,8 @@ public sealed class FdmFrameSynchronizer
             }
             if (position == lastStart) break;
         }
-        if (groups.Count == 0) return Failure(tally.FailureReason, tally);
-        if (groups.Count > 1) return Failure("Sincronización ambigua: varias tramas o cabeceras separadas.", tally) with { IsAmbiguous = true };
+        if (groups.Count == 0) return Failure(tally.FailureReason, tally) with { Criterion = Criterion };
+        if (groups.Count > 1) return Failure("Sincronización ambigua: varias tramas o cabeceras separadas.", tally) with { IsAmbiguous = true, Criterion = Criterion };
 
         Candidate best = groups[0];
         List<Candidate>? neighbors = useSoftEvidence ? [] : null;
@@ -145,7 +169,7 @@ public sealed class FdmFrameSynchronizer
         {
             var head = new BfskSequenceResult(Array.AsReadOnly(channel.Symbols.Take(HeaderBits.Length).ToArray()));
             var data = new BfskSequenceResult(Array.AsReadOnly(channel.Symbols.Skip(HeaderBits.Length).ToArray()));
-            return new(valid, head, data);
+            return new(valid, head, data) { StartSeconds = valid ? start : null };
         }
         // Reutiliza la aceptación por canal y conserva las decisiones de las mismas ventanas centrales.
         var a = Split(recovered.ChannelA, candidate.ValidA);
@@ -178,7 +202,7 @@ public sealed class FdmFrameSynchronizer
             start, dataStart, a, b, $"Sincronización {(complete ? "completa" : "parcial")}. " +
                 $"A: {Describe(a)}. B: {Describe(b)}. " +
                 (dataBitCount == 0 ? "Longitud y datos todavía sin analizar." : "Datos observados sin verificar su integridad."))
-        { Ranking = new(candidate.Score, supported > 0 ? support / supported : null, supported, referencePosition, candidate.Position) };
+        { Criterion = Criterion, Ranking = new(candidate.Score, supported > 0 ? support / supported : null, supported, referencePosition, candidate.Position) };
     }
 
     // Conserva la grilla gruesa, agrupación y refinamiento del método manual.
@@ -187,6 +211,7 @@ public sealed class FdmFrameSynchronizer
     public sealed class HeaderSearch
     {
         private readonly FdmFrameSynchronizer owner;
+        private readonly CorrelationSearch? correlation;
         private readonly int rate, coarse, fine, headerSamples;
         private readonly List<Candidate> groups = [];
         private readonly SearchTally tally = new();
@@ -197,7 +222,7 @@ public sealed class FdmFrameSynchronizer
         private int nextFine, endFine;
         private bool finePending;
         private FdmSynchronizationResult? cached;
-        public int EvaluatedStarts => tally.Evaluated;
+        public int EvaluatedStarts => correlation?.EvaluatedStarts ?? tally.Evaluated;
         internal HeaderSearch(FdmFrameSynchronizer owner, int rate)
         {
             if (rate <= 2 * FdmToneMixer.ChannelBBit1Frequency) throw new ArgumentOutOfRangeException(nameof(rate));
@@ -206,6 +231,7 @@ public sealed class FdmFrameSynchronizer
             coarse = Math.Max(1, (int)Math.Round(CoarseStepSeconds * rate));
             fine = Math.Max(1, (int)Math.Round(FineStepSeconds * rate));
             headerSamples = (int)Math.Round(FdmBitstreamGenerator.HeaderBits * FdmSequenceDecoder.SymbolDurationSeconds * rate);
+            if (owner.Criterion == FdmSynchronizationCriterion.Advanced) correlation = new(owner, rate);
         }
         public FdmSynchronizationResult Advance(ReadOnlySpan<float> samples, bool final = false, CancellationToken token = default)
         {
@@ -214,6 +240,7 @@ public sealed class FdmFrameSynchronizer
             int addedSamples = samples.Length - previousCount;
             previousCount = samples.Length;
             int last = samples.Length - headerSamples;
+            if (correlation is not null) return correlation.Advance(samples, last, final, addedSamples, 0, token);
             void Add(Candidate? candidate, int position)
             {
                 if (candidate is null) return;
@@ -228,11 +255,11 @@ public sealed class FdmFrameSynchronizer
             }
             if (final && last >= 0 && last % coarse != 0) Add(owner.Evaluate(samples, rate, last, tally, token), last);
             if (groups.Count == 0)
-                return Failure(last < 0 ? "Grabación insuficiente para contener la cabecera." : tally.FailureReason, tally);
-            if (groups.Count > 1) return Failure("Sincronización ambigua: varias cabeceras separadas.", tally) with { IsAmbiguous = true };
+                return Failure(last < 0 ? "Grabación insuficiente para contener la cabecera." : tally.FailureReason, tally) with { Criterion = owner.Criterion };
+            if (groups.Count > 1) return Failure("Sincronización ambigua: varias cabeceras separadas.", tally) with { IsAmbiguous = true, Criterion = owner.Criterion };
             // Esperar a que cierre el grupo evita fijar el borde inicial de una cabecera todavía incompleta.
             if (!final && last < lastMatch + (int)Math.Ceiling(.1 * rate) + coarse)
-                return Failure("Candidata completa en evaluación temporal; cabecera todavía no confirmada.", tally);
+                return Failure("Candidata completa en evaluación temporal; cabecera todavía no confirmada.", tally) with { Criterion = owner.Criterion };
             var best = groups[0];
             if (!final && best == refinedFrom && cached is not null)
                 return cached with { SearchDiagnostics = tally.Snapshot() };
@@ -259,7 +286,7 @@ public sealed class FdmFrameSynchronizer
                 if (position == endFine) finePending = false;
                 else nextFine = Math.Min(endFine, position + fine);
             }
-            if (finePending) return Failure("Candidata completa en refinamiento temporal; cabecera todavía no confirmada.", tally);
+            if (finePending) return Failure("Candidata completa en refinamiento temporal; cabecera todavía no confirmada.", tally) with { Criterion = owner.Criterion };
             var reference = refiningBest!;
             var selected = SelectRefined(reference, neighbors, fine);
             neighbors?.Clear();
@@ -268,7 +295,8 @@ public sealed class FdmFrameSynchronizer
         }
     }
 
-    private Candidate? Evaluate(ReadOnlySpan<float> samples, int rate, int position, SearchTally tally, CancellationToken token)
+    private Candidate? Evaluate(ReadOnlySpan<float> samples, int rate, int position, SearchTally tally, CancellationToken token,
+        CorrelationSearch? acquisition = null)
     {
         tally.Evaluated++;
         bool validA = true, validB = true;
@@ -278,7 +306,8 @@ public sealed class FdmFrameSynchronizer
         for (int i = PreambleLength; i < HeaderBits.Length; i++)
         {
             token.ThrowIfCancellationRequested();
-            var symbol = decoder.DetectSymbol(samples, rate, origin, step, i, out _, out _);
+            var symbol = acquisition is null ? decoder.DetectSymbol(samples, rate, origin, step, i, out _, out _)
+                : acquisition.Observe(samples, origin, step, i);
             int expected = HeaderBits[i] - '0';
             validA &= symbol.ChannelA.Bit == expected;
             validB &= symbol.ChannelB.Bit == expected;
@@ -291,7 +320,8 @@ public sealed class FdmFrameSynchronizer
         for (int i = 0; i < PreambleLength; i++)
         {
             token.ThrowIfCancellationRequested();
-            var symbol = decoder.DetectSymbol(samples, rate, origin, step, i, out _, out _);
+            var symbol = acquisition is null ? decoder.DetectSymbol(samples, rate, origin, step, i, out _, out _)
+                : acquisition.Observe(samples, origin, step, i);
             int expected = HeaderBits[i] - '0';
             if (validA) validA = CheckPreamble(symbol.ChannelA.Bit, expected, i, ref erasuresA, ref erasedMaskA, tally);
             if (validB) validB = CheckPreamble(symbol.ChannelB.Bit, expected, i, ref erasuresB, ref erasedMaskB, tally);
@@ -305,7 +335,7 @@ public sealed class FdmFrameSynchronizer
 
         // Afinar con intervalos completos penaliza ventanas que mezclan símbolos vecinos.
         // Solo aportan contraste los símbolos concluyentes de los canales aceptados.
-        double score = 0;
+        double score = 0, sumA = 0, sumB = 0;
         for (int i = 0; i < HeaderBits.Length; i++)
         {
             token.ThrowIfCancellationRequested();
@@ -314,9 +344,10 @@ public sealed class FdmFrameSynchronizer
             if (!scoreA && !scoreB) continue;
             int begin = (int)Math.Round(origin + i * step);
             int end = (int)Math.Round(origin + (i + 1) * step);
-            var result = detector.Analyze(samples.Slice(begin, end - begin), rate);
-            if (scoreA) score += Contrast(result.ChannelA, HeaderBits[i]);
-            if (scoreB) score += Contrast(result.ChannelB, HeaderBits[i]);
+            var result = acquisition is null ? detector.Analyze(samples.Slice(begin, end - begin), rate)
+                : acquisition.ObserveWindow(samples, begin, end - begin);
+            if (scoreA) { double value = Contrast(result.ChannelA, HeaderBits[i]); score += value; sumA += value; }
+            if (scoreB) { double value = Contrast(result.ChannelB, HeaderBits[i]); score += value; sumB += value; }
         }
         int validChannels = (validA ? 1 : 0) + (validB ? 1 : 0);
         int erasures = (validA ? erasuresA : 0) + (validB ? erasuresB : 0);
@@ -324,7 +355,8 @@ public sealed class FdmFrameSynchronizer
         tally.AcceptedHeaders += validChannels;
         return new(position, validA, validB, erasures, score / (HeaderBits.Length * validChannels - erasures),
             validA ? erasedMaskA : 0, validB ? erasedMaskB : 0,
-            validA ? supportedA : 0, validB ? supportedB : 0, (validA ? supportA : 0) + (validB ? supportB : 0));
+            validA ? supportedA : 0, validB ? supportedB : 0, (validA ? supportA : 0) + (validB ? supportB : 0))
+        { ScoreA = sumA / (HeaderBits.Length - erasuresA), ScoreB = sumB / (HeaderBits.Length - erasuresB) };
     }
 
     private static void AccumulateSupport(BfskDetectionResult detection, int expectedBit, int index,
