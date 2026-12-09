@@ -1,5 +1,17 @@
 # Estado de desarrollo de AcousticLink
 
+## Robustez acústica FDM · Etapa 1 · 09-12-2026
+
+Rama `fix/acoustic-robustness` desde `452e417` (`main` y `origin/main` al iniciar), con árbol limpio.
+
+- Emisor, Panel general y los selectores experimentales ofrecen seis perfiles FDM. Original conserva 0,075/0,075 y sigue predeterminado. Los perfiles reforzados aplican sus amplitudes a la mezcla digital con suma nominal máxima de 0,50. La reproducción y el WAV conservan las muestras. Comparación conserva el RMS objetivo y muestra el perfil nominal. Calibración conserva su secuencia propia por portadora.
+- Cada canal FDM admite hasta dos decisiones inconclusas en el preámbulo, con marcador exacto y sin bits concluyentes contrarios. Se conservan las posiciones de búsqueda, los criterios del detector y la ambigüedad entre grupos separados. El detalle de sincronización y la sesión informan los borrados tolerados. El CSV conserva los `?`. El bloque sigue delimitado y validado por las reglas anteriores de longitud, Hamming, CRC y UTF-8.
+- El criterio estricto rechazó los casos sintéticos de uno y dos borrados por canal, donde el criterio tolerante recuperó «Hola»/«Mundo». Tres borrados, un bit contrario y marcadores incompatibles rechazaron la cabecera. Las cabeceras toleradas con datos corruptos produjeron cero mensajes validados. Se comprobó recepción independiente, equivalencia entre captura controlada, WAV, incremental y continua, y un caso de alineación con solo 10 ms de tono en un símbolo del preámbulo.
+- La solución compiló con cero advertencias y cero errores. Aprobaron los 52 checks, incluido el nuevo `VerifyFdmAcousticRobustness`. Las revisiones de núcleo y WPF comprobaron las correcciones de alineación, redondeo float32, etiqueta de tonos y declaración de perfiles en Comparación. Se inspeccionaron renders WPF en escritorio, ancho mínimo y equivalente lógico del 125 %.
+- Para el próximo ensayo físico, usar Original y Equilibrado reforzado a igual volumen. Registrar WAV, configuración, dimensiones del montaje y resultados por canal. Sigue abierta la causa física del caso del aula. Los escenarios reproducibles y la configuración sugerida están documentados. [RobustezAcustica.md](RobustezAcustica.md)
+
+Las próximas etapas pueden ejecutarse de forma autónoma cuando la tarea lo autorice, incluidas las operaciones Git previstas bajo las reglas de `AGENTS.md`. Preservar trabajo preexistente y publicar en la rama de la etapa.
+
 ## Estudio de señales · Panel general · 16-11-2026
 
 Rama `feature/wpf-dashboard-signal-studio`, HEAD inicial `66219159f5dc1688ab1ff4b2fc891cdd0e9d1c58`, igual a `main` con Calibración integrada; árbol limpio al comenzar. Sin commit, merge ni push.

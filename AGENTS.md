@@ -7,4 +7,5 @@
 - No afirmar que la comunicación acústica funciona basándose solo en pruebas sintéticas. Diferenciar compilación, checks, revisión WPF y ensayos físicos.
 - Usar `verify-acousticlink` al modificar código funcional; `design-wpf-desktop` al modificar presentación; `debug-acousticlink` al investigar un defecto. Aplicar las verificaciones según el alcance real.
 - Para tareas significativas, cerrar con: qué cambió, archivos afectados, qué se comprobó realmente, pendientes y contexto útil para el siguiente chat. Actualizar `Docs/DevelopmentStatus.md` solo ante cambios materiales del estado del proyecto.
-- No cambiar de rama, crear commits ni descartar modificaciones existentes automáticamente.
+- No cambiar de rama ni crear commits por iniciativa propia. Cuando el usuario autorice la ejecución autónoma de una etapa, realizar en forma autónoma las operaciones Git que esa tarea autorice, incluida la publicación de su rama de trabajo si corresponde.
+- Antes de operar con Git, comprobar el árbol, la rama, el historial y los remotos. Preservar todo cambio preexistente y proteger la rama estable. Evitar force push, reescritura de historial compartido y fusiones fuera del alcance autorizado.
