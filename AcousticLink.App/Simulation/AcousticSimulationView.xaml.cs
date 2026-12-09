@@ -56,7 +56,8 @@ public partial class AcousticSimulationView : UserControl
         Profile.SelectedIndex = 0;
         MessageA.Text = "Hola";
         MessageB.Text = "Mundo";
-        Hamming.IsChecked = Recover.IsChecked = StrictFdm.IsChecked = false;
+        Hamming.IsChecked = Recover.IsChecked = false;
+        FdmCriterion.SelectedIndex = 0;
         Seed.Text = "42";
         Repetitions.Text = "3";
         Sweep.SelectedIndex = 0;
@@ -177,7 +178,7 @@ public partial class AcousticSimulationView : UserControl
             MessageB.Text = request.MessageB;
             Hamming.IsChecked = request.Hamming;
             Recover.IsChecked = request.RecoverErasures;
-            StrictFdm.IsChecked = request.StrictFdm;
+            FdmCriterion.SelectedIndex = request.StrictFdm ? 3 : request.SoftFdm ? 1 : 0;
             Seed.Text = request.Seed.ToString(CultureInfo.CurrentCulture);
             Repetitions.Text = "1";
             Sweep.SelectedIndex = 0;
@@ -218,7 +219,8 @@ public partial class AcousticSimulationView : UserControl
             IsFdm ? ((FdmAmplitudeSetting)Profile.SelectedItem).Profile : FdmAmplitudeProfile.Original,
             channel, Integer(Seed, "semilla base"))
         {
-            StrictFdm = IsFdm && StrictFdm.IsChecked == true,
+            StrictFdm = IsFdm && FdmCriterion.SelectedIndex == 3,
+            SoftFdm = IsFdm && FdmCriterion.SelectedIndex == 1,
             Background = noise == AcousticNoiseKind.Wav ? background : null
         };
     }
@@ -275,6 +277,7 @@ public partial class AcousticSimulationView : UserControl
             return;
         }
         var sweep = single ? AcousticSweep.None : (AcousticSweep)Sweep.SelectedIndex;
+        bool compare = IsFdm && FdmCriterion.SelectedIndex == 2;
         ClearResults();
         await DuringOperationAsync("Preparando simulación…", async token =>
         {
@@ -287,7 +290,7 @@ public partial class AcousticSimulationView : UserControl
             });
             var result = await Task.Run(() =>
             {
-                var selection = AcousticSimulationExperiment.RunSeries(request, repeats, sweep, progress, token);
+                var selection = AcousticSimulationExperiment.RunSeries(request, repeats, sweep, progress, token, compare);
                 return (Series: selection, Preview: SignalPreview.Create(selection.First, token));
             }, token);
             token.ThrowIfCancellationRequested();
@@ -300,7 +303,7 @@ public partial class AcousticSimulationView : UserControl
             ResultsIntro.Visibility = Visibility.Collapsed;
             ResultsControls.Visibility = Visibility.Visible;
             AggregateSection.Visibility = Visibility.Visible;
-            AggregateSection.IsExpanded = !single;
+            AggregateSection.IsExpanded = !single || compare;
             Status.Text = $"Ensayos completados: {result.Series.Trials.Count}.";
             ResultsScroll.ScrollToTop();
         }, measuredProgress: true);
@@ -363,7 +366,8 @@ public partial class AcousticSimulationView : UserControl
         string noise = c.NoiseKind == AcousticNoiseKind.None ? "sin ruido continuo" :
             c.NoiseLevel == AcousticNoiseLevel.TargetSnr ? $"SNR {c.TargetSnrDb:0.##} dB" : $"RMS {c.FixedNoiseRms:0.####}";
         string profile = request.Mode == ExperimentMode.Fdm ? $" · {FdmAmplitudeProfiles.Get(request.Profile).Name}" : "";
-        return $"{trial.Id} · semilla {request.Seed} · {c.AttenuationDb:0.##} dB · {noise}{profile}";
+        string criterion = request.Mode != ExperimentMode.Fdm ? "" : request.StrictFdm ? " · estricto" : request.SoftFdm ? " · blando" : " · referencia";
+        return $"{trial.Id}{criterion} · semilla {request.Seed} · {c.AttenuationDb:0.##} dB · {noise}{profile}";
     }
 
     private void Trial_Changed(object sender, SelectionChangedEventArgs e)
@@ -380,7 +384,8 @@ public partial class AcousticSimulationView : UserControl
         TrialOutcome.Text = $"{valid}/{channels} mensajes validados · " +
             (trial.Ambiguous ? "búsqueda ambigua" : $"{trial.Channels.Count(c => c.Reception.HeaderValid)}/{channels} canales sincronizados");
         TrialOutcome.Foreground = (Brush)FindResource(valid == channels ? "SuccessBrush" : "WarningBrush");
-        string syncMode = r.Mode == ExperimentMode.Fdm ? r.StrictFdm ? " · preámbulo estricto" : " · preámbulo tolerante" : "";
+        string syncMode = r.Mode == ExperimentMode.Fdm ? r.StrictFdm ? " · preámbulo estricto" :
+            r.SoftFdm ? " · criterio blando experimental" : " · criterio de referencia" : "";
         string noise = r.Channel.NoiseKind switch
         {
             AcousticNoiseKind.White => "Ruido blanco",
@@ -403,6 +408,9 @@ public partial class AcousticSimulationView : UserControl
         if (r.Mode == ExperimentMode.Fdm)
             TrialDetails.Text += $"\nPosiciones con marcador exacto: {trial.ExactMarkerPositions?.ToString() ?? "no disponibles"}" +
                 $" · posiciones aceptadas: {trial.AcceptedPositions?.ToString() ?? "no disponibles"}";
+        if (trial.Ranking is { } ranking)
+            TrialDetails.Text += $"\nContraste de alineación {ranking.ConventionalScore:0.0000} · soporte medio de borrados {ranking.MeanErasureSupport?.ToString("0.000") ?? "no disponible"} ({ranking.SupportedErasures})" +
+                $" · ajuste blando {(ranking.SelectedStartSample - ranking.ReferenceStartSample) * 1000.0 / trial.SampleRate:0.###} ms";
         foreach (var channel in trial.Channels)
         {
             var panel = new StackPanel();

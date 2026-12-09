@@ -199,10 +199,13 @@ public sealed class SignalMonitorView : UserControl
         inspectionTimer.Tick += (_, _) => { if (map is null) { StopInspection(); return; } double time = Math.Min(map.Signal.Duration, inspectionStart + inspectionClock.Elapsed.TotalSeconds); SetCursor(time); double a = Math.Max(0, time - LiveWindowSeconds); if (time > 0) Zoom(a, Math.Max(time, Math.Min(map.Signal.Duration, 1.0 / map.Signal.SampleRate))); if (time >= map.Signal.Duration) StopInspection(); };
         interpretation.ObservationUpdated += value =>
         {
-            if (value is null) { decisions.Text = "A: ? · B: ? · sin ventana"; return; }
+            if (value is null) { decisions.Text = SingleChannel ? "BFSK: ? · sin ventana" : "A: ? · B: ? · sin ventana"; return; }
             string Describe(AcousticLink.App.Signals.BfskDetectionResult d, bool b) => d.Bit is int bit ? $"{bit} · {CarrierEnergyMap.Frequencies[(b ? 2 : 0) + bit]:0} Hz" : "? · " + d.Reason;
             if (receiverMode || receivedA.Count + receivedB.Count > 0) { UpdateSymbolSelection(); return; }
-            decisions.Text = $"Ventana exploratoria, no símbolo sincronizado · A: {Describe(value.Detection.ChannelA, false)}   |   B: {Describe(value.Detection.ChannelB, true)} · ventana {value.Start:0.000}–{value.End:0.000} s";
+            string modes = value.ChannelB is { } b
+                ? $"A: {Describe(value.ChannelA, false)}   |   B: {Describe(b, true)}"
+                : $"BFSK: {Describe(value.ChannelA, false)}";
+            decisions.Text = $"Ventana exploratoria, no símbolo sincronizado · {modes} · ventana {value.Start:0.000}–{value.End:0.000} s";
         };
         for (int i = 0; i < 4; i++) energyValues.Children.Add(Label(new[] { "A0 · 1200 Hz", "A1 · 1900 Hz", "B0 · 3000 Hz", "B1 · 3700 Hz" }[i] + " · sin datos"));
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4) };

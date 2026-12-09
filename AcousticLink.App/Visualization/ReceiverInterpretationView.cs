@@ -16,10 +16,12 @@ public sealed class ReceiverInterpretationView : UserControl
         get => channel.Visibility == Visibility.Collapsed;
         set
         {
+            if (value == SingleChannel) return;
+            channel.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
             channel.ItemsSource = value ? new[] { "BFSK · 1200 / 1900 Hz" }
                 : new[] { "Canal A · 1200 / 1900 Hz", "Canal B · 3000 / 3700 Hz" };
             channel.SelectedIndex = 0;
-            channel.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            Update(data, cursor, true);
         }
     }
     private readonly ComboBox symbols = new() { DisplayMemberPath = "Number" }, words = new() { DisplayMemberPath = "Label" };
@@ -86,8 +88,8 @@ public sealed class ReceiverInterpretationView : UserControl
         Grid.SetRow(detectorTitle, 0); center.Children.Add(detectorTitle);
         var outcome = new Grid(); outcome.ColumnDefinitions.Add(new() { Width = new GridLength(76) }); outcome.ColumnDefinitions.Add(new());
         decision.FontSize = 46; Grid.SetColumn(reason, 1); outcome.Children.Add(decision); outcome.Children.Add(reason); Add(center, outcome);
-        Add(center, energy, true); Add(center, criteria);
-        Add(center, new Expander { Header = "Valores técnicos exactos", Content = new StackPanel { Children = { winner, ratio } }, Margin = new Thickness(0, 6, 0, 0) });
+        Add(center, winner); Add(center, energy, true); Add(center, criteria);
+        Add(center, new Expander { Header = "Valores técnicos exactos", Content = ratio, Margin = new Thickness(0, 6, 0, 0) });
         var right = Zone("3 · Información reconstruida", 2);
         var resultHeader = new StackPanel(); message.FontSize = 20; crc.FontSize = 13; resultHeader.Children.Add(message); resultHeader.Children.Add(crc);
         words.MinWidth = 0; words.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -205,7 +207,8 @@ public sealed class ReceiverInterpretationView : UserControl
             {
                 version = revision; var snapshot = data; double timeSnapshot = cursor;
                 if (snapshot is null || snapshot.Signal.Origin == MonitorSignalOrigin.Generated || Selection is not null) break;
-                var value = await Task.Run(() => ReceiverObservation.Analyze(snapshot.Signal, timeSnapshot));
+                bool single = SingleChannel;
+                var value = await Task.Run(() => ReceiverObservation.Analyze(snapshot.Signal, timeSnapshot, single));
                 if (Dispatcher.HasShutdownStarted) return;
                 await Dispatcher.InvokeAsync(() => { if (version == revision) { observation = value; Refresh(); ObservationUpdated?.Invoke(value); } });
             } while (version != revision);
@@ -226,7 +229,8 @@ public sealed class ReceiverInterpretationView : UserControl
                 window.Text = sync.Text = scope.Text = winner.Text = ratio.Text = criteria.Text = reason.Text = position.Text = wordInfo.Text = decoded.Text = byteInfo.Text = message.Text = crc.Text = steps.Text = ""; decision.Text = "?"; return;
             }
             bool b = channel.SelectedIndex == 1; var result = SelectedChannel;
-            context.Text = $"{(data.Signal.Origin == MonitorSignalOrigin.ImportedWav ? "WAV importado" : "Micrófono")} · Canal {(b ? "B" : "A")} · {data.Signal.SampleRate:N0} Hz";
+            string mode = SingleChannel ? "BFSK" : b ? "Canal B" : "Canal A";
+            context.Text = $"{(data.Signal.Origin == MonitorSignalOrigin.ImportedWav ? "WAV importado" : "Micrófono")} · {mode} · {data.Signal.SampleRate:N0} Hz";
             context.ToolTip = data.Signal.Description;
             var traces = ReceivedSymbols.From(Reception, b, data.Signal.SampleRate).Where(t => t.Symbol.EndSample <= data.Signal.Samples.Length).ToArray();
             double inspectedTime = cursor;
@@ -240,7 +244,7 @@ public sealed class ReceiverInterpretationView : UserControl
                 symbols.ItemsSource = traces; words.ItemsSource = result?.HammingDiagnostics?.Traces.Select(t => new WordChoice(t)).ToArray(); listedResult = Reception; listedChannel = channel.SelectedIndex;
             }
             symbols.SelectedItem = Selection?.Trace; SetNavigation(traces); field.Text = Selection?.Field(result) ?? "Sin posición de trama";
-            var d = Selection?.Detection ?? (b ? observation?.Detection.ChannelB : observation?.Detection.ChannelA);
+            var d = Selection?.Detection ?? (b ? observation?.ChannelB : observation?.ChannelA);
             int start = Selection?.StartSample ?? (int)Math.Round((observation?.Start ?? 0) * data.Signal.SampleRate);
             int count = Selection?.SampleCount ?? (int)Math.Round(((observation?.End ?? 0) - (observation?.Start ?? 0)) * data.Signal.SampleRate);
             WindowObservation = SymbolWindowObservation.From(data.Signal, Selection, start, count);
@@ -264,11 +268,18 @@ public sealed class ReceiverInterpretationView : UserControl
             if (d is null) { winner.Text = ratio.Text = criteria.Text = "Ventana pendiente"; decision.Text = "?"; reason.Text = "Sin decisión disponible"; }
             else
             {
-                winner.Text = d.Energy0 == d.Energy1 ? "Sin candidato dominante" : $"Mayor energía: {CarrierEnergyMap.Frequencies[(b ? 2 : 0) + (d.Energy1 > d.Energy0 ? 1 : 0)]:0} Hz";
-                double? r = DemodulationSelection.EnergyRatio(d); ratio.Text = $"Ganadora {Math.Max(d.Energy0, d.Energy1):G6} · perdedora {Math.Min(d.Energy0, d.Energy1):G6}\nRelación Eganadora/Eperdedora: {(r.HasValue ? r.Value.ToString("G6") : "No definida")}";
+                var evidence = d.Evidence;
+                winner.Text = evidence.CandidateBit is int candidate
+                    ? $"Bit candidato {candidate} · {CarrierEnergyMap.Frequencies[(b ? 2 : 0) + candidate]:0} Hz"
+                    : "Sin candidato dominante";
+                if (evidence.EnergyAccepted is not null)
+                    winner.Text += $"\nContraste normalizado {evidence.Contrast?.ToString("+0.000;-0.000;0.000") ?? "no disponible"}";
+                ratio.Text = $"Razón de predominancia {evidence.Dominance?.ToString("G6") ?? "no definida"}";
                 var diag = d.FdmDiagnostics;
                 string State(bool? accepted) => accepted.HasValue ? accepted.Value ? "SÍ" : "NO" : "No evaluado";
-                criteria.Text = diag is null ? "Traza de umbrales no disponible" : $"Energía suficiente: {State(diag.EnergyAccepted)}\nSeparación suficiente: {State(diag.RatioAccepted)} · duración: {State(diag.DurationAccepted)}";
+                criteria.Text = $"Energía suficiente: {State(evidence.EnergyAccepted)}";
+                if (diag is not null)
+                    criteria.Text += $"\nSeparación suficiente: {State(diag.RatioAccepted)} · duración: {State(diag.DurationAccepted)}";
                 if (diag is not null) ratio.Text += $"\nUmbrales reales: duración ≥ {diag.MinimumDurationSeconds:G6} s\nEnergía ≥ {diag.MinimumToneEnergy:G6} · relación ≥ {diag.MinimumEnergyRatio:G6}";
                 decision.Text = d.Bit?.ToString() ?? "?"; decision.Foreground = d.Bit.HasValue ? (b ? Brushes.SandyBrown : Brushes.LightSkyBlue) : Brushes.Khaki;
                 reason.Text = Selection is null ? "Exploración acústica; no es un bit de trama. " + d.Reason : d.Reason;
@@ -362,7 +373,7 @@ internal sealed class DetectorEnergyView : FrameworkElement
     {
         if (detection is not {} d) return;
         void Text(string text, double y) => dc.DrawText(new FormattedText(text, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Brushes.LightGray, VisualTreeHelper.GetDpi(this).PixelsPerDip), new Point(0, y));
-        if (d.FdmDiagnostics?.DurationAccepted == false) { Text("Fragmento corto: energías no calculadas", 10); return; }
+        if (d.Window is not null && d.Evidence.EnergyAccepted is null) { Text("Fragmento corto: energías no calculadas", 10); return; }
         double min = d.FdmDiagnostics?.MinimumToneEnergy ?? 0, max = Math.Max(min, Math.Max(d.Energy0, d.Energy1)) * 1.1;
         if (max == 0) max = 1;
         for (int i = 0; i < 2; i++)
@@ -374,7 +385,7 @@ internal sealed class DetectorEnergyView : FrameworkElement
             dc.DrawRectangle(b ? Brushes.SandyBrown : Brushes.LightSkyBlue, null, new Rect(0, y + 23, energy / max * width, 15));
             if (min > 0) dc.DrawLine(new Pen(Brushes.Khaki, 2), new(min / max * width, y + 20), new(min / max * width, y + 41));
         }
-        Text($"Escala lineal 0–{max:G3} · marca amarilla: E mínima", ActualHeight - 17);
+        Text($"Escala lineal 0–{max:G3}" + (min > 0 ? " · marca amarilla: E mínima" : ""), ActualHeight - 17);
     }
 }
 internal sealed class DetectionWindowView : FrameworkElement

@@ -84,8 +84,14 @@
                                 <TextBox x:Name="MessageB" AutomationProperties.Name="Mensaje B"/>
                                 <TextBlock Text="Perfil de amplitud" Style="{StaticResource SimulationLabel}"/>
                                 <ComboBox x:Name="Profile" DisplayMemberPath="Label" AutomationProperties.Name="Perfil de amplitud"/>
-                                <CheckBox x:Name="StrictFdm" Content="Preámbulo estricto" Margin="0,5,0,0"
-                                          ToolTip="El modo predeterminado tolera hasta dos borrados en el preámbulo FDM."/>
+                                <TextBlock Text="Criterio FDM" Style="{StaticResource SimulationLabel}"/>
+                                <ComboBox x:Name="FdmCriterion" AutomationProperties.Name="Criterio FDM"
+                                          ToolTip="Referencia y blando admiten hasta dos borrados de preámbulo. La comparación usa las mismas muestras en los dos criterios.">
+                                    <ComboBoxItem Content="Referencia"/>
+                                    <ComboBoxItem Content="Blando · experimental"/>
+                                    <ComboBoxItem Content="Comparar referencia y blando"/>
+                                    <ComboBoxItem Content="Preámbulo estricto"/>
+                                </ComboBox>
                             </StackPanel>
                             <CheckBox x:Name="Hamming" Content="Hamming (7,4)" Margin="0,5,0,0"
                                       Checked="Transmission_Changed" Unchecked="Transmission_Changed"/>

@@ -3,15 +3,19 @@ using AcousticLink.App.Signals;
 
 namespace AcousticLink.App.Visualization;
 
-public sealed record ReceiverObservation(double Start, double End, FdmDetectionResult Detection)
+public sealed record ReceiverObservation(double Start, double End, BfskDetectionResult ChannelA, BfskDetectionResult? ChannelB)
 {
-    public static ReceiverObservation Analyze(MonitorSignal signal, double cursor)
+    public static ReceiverObservation Analyze(MonitorSignal signal, double cursor, bool singleChannel = false)
     {
         int count = Math.Min(signal.Samples.Length, (int)Math.Round(signal.SampleRate * .06));
         int end = Math.Clamp((int)Math.Round(cursor * signal.SampleRate), count, signal.Samples.Length);
         int start = end - count;
-        return new(start / (double)signal.SampleRate, end / (double)signal.SampleRate,
-            new FdmToneDetector().Analyze(signal.Samples.Span.Slice(start, count), signal.SampleRate));
+        double startSeconds = start / (double)signal.SampleRate;
+        double endSeconds = end / (double)signal.SampleRate;
+        var samples = signal.Samples.Span.Slice(start, count);
+        if (singleChannel) return new(startSeconds, endSeconds, new BfskToneDetector().Analyze(samples, signal.SampleRate), null);
+        var detection = new FdmToneDetector().Analyze(samples, signal.SampleRate);
+        return new(startSeconds, endSeconds, detection.ChannelA, detection.ChannelB);
     }
 
 }

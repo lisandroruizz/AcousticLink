@@ -43,7 +43,8 @@ public static class AcousticSimulationExport
             config.SampleRate != FdmBitstreamGenerator.SampleRate || config.SymbolSeconds != FdmSequenceDecoder.SymbolDurationSeconds)
             throw new InvalidDataException("Versión, frecuencia de muestreo o duración de símbolo incompatible.");
         if (config.Channel is null || string.IsNullOrWhiteSpace(config.Scenario) || !Enum.IsDefined(config.Mode) ||
-            config.RecoverErasures && !config.Hamming || config.StrictFdm && config.Mode != ExperimentMode.Fdm ||
+            config.RecoverErasures && !config.Hamming ||
+            (config.StrictFdm || config.SoftFdm) && config.Mode != ExperimentMode.Fdm || config.StrictFdm && config.SoftFdm ||
             config.NoTransmissionSeconds is double seconds && (!double.IsFinite(seconds) || seconds is < 0.1 or > 30))
             throw new InvalidDataException("Parámetros de transmisión incompatibles.");
         config.Channel.Validate(config.SampleRate);
@@ -60,7 +61,7 @@ public static class AcousticSimulationExport
         if (config.Mode == ExperimentMode.Fdm) _ = FdmAmplitudeProfiles.Get(config.Profile);
         return new(config.Scenario, config.Mode, config.MessageA, config.MessageB, config.Hamming,
             config.RecoverErasures, config.Profile, config.Channel, config.Seed)
-        { StrictFdm = config.StrictFdm, Background = background, NoTransmissionSeconds = config.NoTransmissionSeconds };
+        { StrictFdm = config.StrictFdm, SoftFdm = config.SoftFdm, Background = background, NoTransmissionSeconds = config.NoTransmissionSeconds };
     }
 
     public static void SaveCsv(string path, AcousticSimulationSeries series)
@@ -216,7 +217,7 @@ public static class AcousticSimulationExport
         JsonSerializer.Serialize(new Configuration(SchemaVersion, AcousticChannelSimulator.Version, r.Scenario,
             r.Mode, r.MessageA, r.MessageB, r.Hamming, r.RecoverErasures, r.Profile, r.StrictFdm,
             FdmBitstreamGenerator.SampleRate, FdmSequenceDecoder.SymbolDurationSeconds, r.Channel, r.Seed,
-            r.NoTransmissionSeconds, DescribeBackground(r.Background)), JsonOptions);
+            r.NoTransmissionSeconds, DescribeBackground(r.Background), r.SoftFdm), JsonOptions);
 
     private static BackgroundFormat? DescribeBackground(AcousticNoiseRecording? recording) => recording is null ? null
         : new(recording.Sha256, recording.SampleRate, recording.InputChannels, recording.SampleCount);
@@ -225,5 +226,6 @@ public static class AcousticSimulationExport
     private sealed record Configuration(int Schema, int Algorithm, string Scenario, ExperimentMode Mode,
         string MessageA, string MessageB, bool Hamming, bool RecoverErasures, FdmAmplitudeProfile Profile,
         bool StrictFdm, int SampleRate, double SymbolSeconds, AcousticChannelConfiguration Channel,
-        int Seed, double? NoTransmissionSeconds, BackgroundFormat? Background);
+        int Seed, double? NoTransmissionSeconds, BackgroundFormat? Background,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SoftFdm = false);
 }
