@@ -19,7 +19,7 @@ public sealed class AudioRecordingSelection
     {
         token.ThrowIfCancellationRequested();
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        long dataBytes = ValidateRiff(file);
+        long dataBytes = ValidateRiff(file, token);
         file.Position = 0;
         using var reader = new WaveFileReader(file);
         var format = reader.WaveFormat;
@@ -59,7 +59,7 @@ public sealed class AudioRecordingSelection
             $"WAV mono IEEE float32 · {format.SampleRate} Hz · sin conversión ni remuestreo"));
     }
 
-    private static long ValidateRiff(Stream stream)
+    internal static long ValidateRiff(Stream stream, CancellationToken token)
     {
         if (stream.Length < 12) throw new InvalidDataException("Archivo vacío o cabecera WAV truncada.");
         using var reader = new BinaryReader(stream, System.Text.Encoding.ASCII, leaveOpen: true);
@@ -71,6 +71,7 @@ public sealed class AudioRecordingSelection
         long dataBytes = 0;
         while (stream.Position < end)
         {
+            token.ThrowIfCancellationRequested();
             if (end - stream.Position < 8) throw new InvalidDataException("Cabecera de bloque WAV truncada.");
             uint id = reader.ReadUInt32();
             long length = reader.ReadUInt32();

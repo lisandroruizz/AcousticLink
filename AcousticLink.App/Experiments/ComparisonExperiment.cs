@@ -178,16 +178,9 @@ public sealed class ComparisonExperiment
         var result = new BfskTextReceiver().Receive(samples, rate, token, hamming, recover);
         if (expected is null) return WithoutReference(channel, result.Channel);
         var frame = new BfskTextModem().Build(expected, hamming);
-        FdmChannelExperiment? measured = null;
-        if (result.Channel.HeaderValid && result.Synchronization.DataStartSeconds is double start)
-        {
-            int available = (int)Math.Floor((samples.Length - start * rate + 0.000001) /
-                (BfskSequenceDecoder.BitDurationSeconds * rate));
-            int count = Math.Clamp(available, 0, frame.EncodedBlockBitCount);
-            string raw = count > 0 ? new BfskSequenceDecoder().DecodeMessageBlock(samples, rate, start, count, token).Bits : "";
-            measured = FdmExperimentAnalyzer.Evaluate(channel, expected, frame, raw, result.Channel,
-                hamming, token, recover);
-        }
+        var measured = result.Channel.HeaderValid && result.Synchronization.DataStartSeconds.HasValue
+            ? BfskExperimentMeasurement.Evaluate(samples, rate, expected, channel, frame, result, hamming, recover, token)
+            : null;
         return ToChannel(measured, frame, channel, expected, result.Channel);
     }
 
@@ -237,15 +230,11 @@ public sealed class ComparisonExperiment
         var observed = (float[])clean.Clone();
         if (!snr.HasValue) return observed;
         double sigma = Rms(clean) / Math.Pow(10, snr.Value / 20);
-        var random = new Random(seed);
-        for (int i = 0; i < observed.Length; i += 2)
+        var noise = new GaussianNoise(new Random(seed).NextDouble, sigma);
+        for (int i = 0; i < observed.Length; i++)
         {
-            token.ThrowIfCancellationRequested();
-            double u1 = Math.Max(double.Epsilon, random.NextDouble());
-            double angle = 2 * Math.PI * random.NextDouble();
-            double radius = Math.Sqrt(-2 * Math.Log(u1)) * sigma;
-            observed[i] += (float)(radius * Math.Cos(angle));
-            if (i + 1 < observed.Length) observed[i + 1] += (float)(radius * Math.Sin(angle));
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            observed[i] += (float)noise.Next();
         }
         return observed;
     }

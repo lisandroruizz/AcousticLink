@@ -48,6 +48,16 @@ public sealed class FdmExperimentAnalyzer
         // El receptor decide sincronización y CRC a partir del audio, nunca de los textos esperados.
         recoverErasures = useHamming && recoverErasures;
         var reception = new FdmTextReceiver().Receive(samples, sampleRate, token, useHamming, recoverErasures);
+        return EvaluateReception(samples, sampleRate, expectedA, expectedB, useHamming, recoverErasures,
+            audioSource, declaredAmplitudeProfile, reception, token, references);
+    }
+
+    internal static FdmExperimentResult EvaluateReception(ReadOnlySpan<float> samples, int sampleRate,
+        string expectedA, string expectedB, bool useHamming, bool recoverErasures, string audioSource,
+        FdmAmplitudeProfile? declaredAmplitudeProfile, FdmTextReceiveResult reception, CancellationToken token,
+        FdmTextFrames? references = null)
+    {
+        references ??= new FdmTextFrameBuilder().Build(expectedA, expectedB, useHamming);
         var sync = reception.Synchronization;
         var rawA = new StringBuilder();
         var rawB = new StringBuilder();
