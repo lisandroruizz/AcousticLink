@@ -124,6 +124,27 @@ var thread = new Thread(() =>
         Pump();
         Require(trials.Items.Count == 2 && trials.SelectedIndex == 1, "Alternar herramientas conserva el ensayo seleccionado.");
 
+        var criterion = Find<ComboBox>("FdmCriterion");
+        Require(criterion.SelectedIndex == 0, "Predeterminado de referencia.");
+        criterion.SelectedIndex = 2;
+        Click("RunButton");
+        WaitUntil(() => run.IsEnabled);
+        Require(trials.Items.Count == 2 && Find<ComboBox>("GroupSelector").Items.Count == 2,
+            "La comparación presenta dos criterios del mismo ensayo.");
+        trials.SelectedIndex = 1;
+        Find<ComboBox>("GroupSelector").SelectedIndex = 1;
+        Require(Find<TextBlock>("TrialInfo").Text.Contains("criterio blando experimental") &&
+            Find<TextBlock>("TrialDetails").Text.Contains("soporte medio de borrados"), "Identifica el criterio y el diagnóstico de clasificación.");
+        criterion.BringIntoView();
+        Pump();
+        Snapshot("simulacion-pareada-820");
+        window.Width = 1366 / 1.25;
+        window.Height = 768 / 1.25;
+        criterion.BringIntoView();
+        Pump();
+        Snapshot("simulacion-pareada-1093");
+        criterion.SelectedIndex = 0;
+
         Find<ComboBox>("Preset").SelectedIndex = 9;
         Find<TextBox>("Attenuation").Text = "40";
         Find<TextBox>("Tones").Text = "1200 | 1 | 0 | 0 | 30000\n3000 | 1 | 0 | 0 | 30000";

@@ -142,6 +142,11 @@ try
     Reject<InvalidDataException>(() => AcousticSimulationExport.LoadConfiguration(json));
     var restored = AcousticSimulationExport.LoadConfiguration(json, background);
     Require(AcousticSimulationExperiment.Run(restored).Degraded.SequenceEqual(looped.Degraded), "JSON restaura todos los parámetros efectivos.");
+    Require(!restored.SoftFdm && !File.ReadAllText(json).Contains("SoftFdm"), "JSON anterior conserva el criterio de referencia.");
+    AcousticSimulationExport.SaveConfiguration(json, fromWav with { SoftFdm = true });
+    Require(AcousticSimulationExport.LoadConfiguration(json, background).SoftFdm &&
+        AcousticSimulationExperiment.Run(restored with { SoftFdm = true }).Degraded.SequenceEqual(looped.Degraded),
+        "El criterio blando viaja en JSON sin alterar muestras.");
     File.WriteAllText(json, File.ReadAllText(json).Replace("\"Schema\":1", "\"Schema\":300"));
     Reject<InvalidDataException>(() => AcousticSimulationExport.LoadConfiguration(json, background));
 

@@ -16,14 +16,18 @@ foreach (int bitB in new[] { 0, 1 })
     var original = samples.ToArray(); var signal = new MonitorSignal(samples, rate, MonitorSignalOrigin.ImportedWav, "Ensayo controlado");
     var window = ReceiverObservation.Analyze(signal, .5);
     int first = (int)Math.Round(window.Start * rate), end = (int)Math.Round(window.End * rate);
-    Require(window.Detection == new FdmToneDetector().Analyze(samples.AsSpan(first, end - first), rate), "Reutiliza exactamente las decisiones existentes");
-    Require(window.Detection.ChannelA.Bit == bitA && window.Detection.ChannelB.Bit == bitB && window.End <= .5, "Hipótesis independientes y soporte temporal");
+    var expected = new FdmToneDetector().Analyze(samples.AsSpan(first, end - first), rate);
+    Require(window.ChannelA == expected.ChannelA && window.ChannelB == expected.ChannelB, "Reutiliza exactamente las decisiones existentes");
+    Require(window.ChannelA.Bit == bitA && window.ChannelB?.Bit == bitB && window.End <= .5, "Hipótesis independientes y soporte temporal");
+    var single = ReceiverObservation.Analyze(signal, .5, singleChannel: true);
+    Require(single.ChannelB is null && single.ChannelA == new BfskToneDetector().Analyze(samples.AsSpan(first, end - first), rate),
+        "La exploración BFSK usa sus propios requisitos de RMS y concentración tonal, con un único canal");
     Require(samples.SequenceEqual(original), "Sin alterar muestras");
 }
 var silent = ReceiverObservation.Analyze(new(new float[48000], 48000, MonitorSignalOrigin.Microphone, "Silencio"), .5);
-Require(silent.Detection.ChannelA.Bit is null && silent.Detection.ChannelB.Bit is null, "Sin onda inventada para ?");
+Require(silent.ChannelA.Bit is null && silent.ChannelB?.Bit is null, "Sin onda inventada para ?");
 var shortWindow = ReceiverObservation.Analyze(new(new float[480], 48000, MonitorSignalOrigin.Microphone, "Prefijo corto"), .01);
-Require(shortWindow.Detection.ChannelA.Bit is null && shortWindow.End == .01, "No lee muestras futuras");
+Require(shortWindow.ChannelA.Bit is null && shortWindow.End == .01, "No lee muestras futuras");
 foreach (bool hamming in new[] { false, true })
 {
     var audio = new FdmBitstreamGenerator().GenerateTextFrames("a", "ab", hamming);

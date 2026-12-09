@@ -16,6 +16,7 @@ int marker = BfskFrameBuilder.Preamble.Length;
 var frames = new FdmTextFrameBuilder().Build("Hola", "Mundo");
 string a = frames.ChannelA.TransmittedBits, b = frames.ChannelB.TransmittedBits;
 var receiver = new FdmTextReceiver();
+var softReceiver = new FdmTextReceiver(new FdmFrameSynchronizer(true, useSoftEvidence: true));
 var strict = new FdmFrameSynchronizer(toleratePreambleErasures: false);
 var decoder = new FdmSequenceDecoder();
 
@@ -23,6 +24,7 @@ var clean = Create(a, b);
 Require(strict.FindHeaders(clean, rate).State == FdmSynchronizationState.Complete, "Referencia estricta limpia");
 var cleanResult = receiver.Receive(clean, rate);
 Require(ValidPair(cleanResult) && cleanResult.Synchronization.ChannelA?.ToleratedPreambleErasures == 0, "Referencia tolerante limpia");
+Require(ValidPair(softReceiver.Receive(clean, rate)), "Cabecera exacta con clasificación blanda");
 
 float[] tolerant = [];
 FdmTextReceiveResult? tolerantResult = null;
@@ -34,6 +36,9 @@ foreach (int count in new[] { 1, 2 })
     AssertObserved(samples, damagedA, damagedB);
     var old = strict.FindHeaders(samples, rate);
     var received = receiver.Receive(samples, rate);
+    var soft = softReceiver.Receive(samples, rate);
+    Require(ValidPair(soft) && soft.Synchronization.ChannelA?.Header.Bits == damagedA[..header.Length] &&
+        soft.Synchronization.ChannelB?.Header.Bits == damagedB[..header.Length], "Clasificación blanda conserva los borrados por canal");
     Require(old.State == FdmSynchronizationState.Failed, $"Estricto rechaza {count} borrado(s)");
     Require(ValidPair(received) && received.Synchronization.State == FdmSynchronizationState.Complete, $"Tolerante acepta {count} borrado(s)");
     Require(received.Synchronization.ChannelA is { } syncA && syncA.ToleratedPreambleErasures == count &&
@@ -61,6 +66,9 @@ string missingB = new('?', b.Length);
 var partialSignal = Create(partialA, missingB);
 AssertObserved(partialSignal, partialA, missingB);
 var partial = receiver.Receive(partialSignal, rate);
+var softPartial = softReceiver.Receive(partialSignal, rate);
+Require(softPartial.ChannelA.CrcValid == true && !softPartial.ChannelB.HeaderValid && softPartial.ChannelB.CrcValid is null,
+    "Clasificación blanda conserva la independencia de A");
 Require(partial.Synchronization.State == FdmSynchronizationState.Partial &&
     partial.ChannelA.Text == "Hola" && partial.ChannelA.CrcValid == true &&
     partial.ChannelB.State == FdmTextReceiveState.HeaderNotSynchronized && partial.ChannelB.CrcValid is null &&
@@ -80,6 +88,10 @@ var timed = receiver.Receive(tailOnly, rate);
 Require(ValidPair(timed) && timed.Synchronization.ChannelA?.ToleratedPreambleErasures == 1 &&
     timed.Synchronization.ChannelB?.ToleratedPreambleErasures == 1,
     "Un fragmento de tono no debe arrastrar la cabecera ni truncar el final de la trama");
+var softTimed = softReceiver.Receive(tailOnly, rate);
+Require(ValidPair(softTimed) && softTimed.Synchronization.StartSeconds == timed.Synchronization.StartSeconds &&
+    softTimed.Synchronization.ChannelA?.ToleratedPreambleErasures == 1 && softTimed.Synchronization.ChannelB?.ToleratedPreambleErasures == 1,
+    "El residuo desplazado tampoco gana con clasificación blanda");
 
 var corrupt = receiver.Receive(Create(Flip(partialA, header.Length + 8), Flip(Replace(b, '?', 7), header.Length + 8)), rate);
 Require(corrupt.Synchronization.State == FdmSynchronizationState.Complete &&
@@ -197,9 +209,13 @@ void Reject(string name, string bitsA, string bitsB, bool expectExcess = false)
 FdmTextReceiveResult CheckNoMessages(string name, float[] samples)
 {
     var result = receiver.Receive(samples, rate);
+    var soft = softReceiver.Receive(samples, rate);
     Require(result.Synchronization.State == FdmSynchronizationState.Failed &&
         result.Synchronization.SearchDiagnostics is { AcceptedPositions: 0 } &&
         result.ChannelA.Text is null && result.ChannelB.Text is null, name);
+    Require(soft.Synchronization.State == FdmSynchronizationState.Failed &&
+        soft.Synchronization.SearchDiagnostics == result.Synchronization.SearchDiagnostics &&
+        soft.ChannelA.CrcValid is null && soft.ChannelB.CrcValid is null, $"{name} · criterio blando");
     Print(name, result);
     return result;
 }

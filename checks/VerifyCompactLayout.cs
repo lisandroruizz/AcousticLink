@@ -10,10 +10,12 @@ using System.Windows.Threading;
 using AcousticLink.App;
 using AcousticLink.App.Experiments;
 using AcousticLink.App.Protocol;
+using AcousticLink.App.Signals;
 using AcousticLink.App.Visualization;
 
 Exception? failure = null;
 string? temporaryWav = null;
+string? softWav = null;
 var thread = new Thread(() =>
 {
     try
@@ -164,8 +166,43 @@ var thread = new Thread(() =>
             }
             window.Width = 1366; window.Height = 768; Pump();
             if (args.Length > 0) Snapshot(window, System.IO.Path.Combine(args[0], "receptor-interpretacion.png"));
+            var attenuated = AcousticSimulationExperiment.Run(new("Atenuación importante", ExperimentMode.Fdm,
+                "Hola", "Mundo", false, false, FdmAmplitudeProfile.Original,
+                AcousticScenarioPresets.All.Single(p => p.Name == "Atenuación importante").Channel, 1447));
+            softWav = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "AcousticLink-sintetico-atenuacion-" + Guid.NewGuid() + ".wav");
+            AcousticSimulationExport.SaveWav(softWav, attenuated.Degraded, 48000);
+            selection.ImportWav(softWav);
+            var softAudio = selection.Current!.Audio;
+            var hammingSwitch = (System.Windows.Controls.Primitives.ToggleButton)window.FindName("UseHammingReceiveCheckBox");
+            hammingSwitch.IsChecked = false;
+            var refreshCapture = typeof(MainWindow).GetMethod("RefreshCapture", privateInstance)!;
+            refreshCapture.Invoke(window, null);
+            var softDeadline = DateTime.UtcNow.AddSeconds(8);
+            while (!ReferenceEquals(monitor.Data?.Signal.SourceId, softAudio) && DateTime.UtcNow < softDeadline) { Pump(); Thread.Sleep(10); }
+            Require(ReferenceEquals(monitor.Data?.Signal.SourceId, softAudio), "El monitor muestra el nuevo WAV sintético.");
+            var showReception = typeof(MainWindow).GetMethod("ShowFdmReception", privateInstance)!;
+            var masked = new FdmTextReceiver().Receive(softAudio.GetSamples(), softAudio.SampleRate);
+            showReception.Invoke(window, [masked, softAudio, null]);
+            var unknown = masked.ChannelA.Block!.Symbols.Single(s => s.Detection.Bit is null);
+            Part<ComboBox>("channel").SelectedIndex = 0;
+            monitor.SetCursor((unknown.AnalysisStartSample + unknown.AnalysisSampleCount / 2.0) / 48000);
+            Pump();
+            Require(Part<TextBlock>("decision").Text == "?" && Part<TextBlock>("winner").Text.Contains("Bit candidato 1 · 1900 Hz") &&
+                Part<TextBlock>("winner").Text.Contains("Contraste normalizado") && Part<TextBlock>("criteria").Text.Contains("Energía suficiente: SÍ"),
+                "El inspector diferencia la decisión inconclusa, el candidato y la presencia de señal.");
+            if (args.Length > 0)
+            {
+                Snapshot(window, System.IO.Path.Combine(args[0], "receptor-blando-1366.png"));
+                window.Width = 1366 / 1.25; window.Height = 768 / 1.25; Pump();
+                Snapshot(window, System.IO.Path.Combine(args[0], "receptor-blando-1093.png"));
+                window.Width = 1366; window.Height = 768; Pump();
+            }
             monitor.Clear(); Pump();
             Require(lab.Selection is null && !Part<Button>("next").IsEnabled && Part<TextBlock>("field").Text == "", "Cambiar fuente invalida selección y navegación");
+            selection.ImportWav(temporaryWav);
+            hammingSwitch.IsChecked = true;
+            refreshCapture.Invoke(window, null);
+            showReception.Invoke(window, [received, selection.Current!.Audio, null]);
             receiverTools.SelectedIndex = 0; toggle.IsChecked = true; toggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump();
         }
         var inspectorTabs = (TabControl)window.FindName("ReceiverInspectorTabs");
@@ -271,6 +308,7 @@ var thread = new Thread(() =>
 });
 thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
 if (temporaryWav is not null && System.IO.File.Exists(temporaryWav)) System.IO.File.Delete(temporaryWav);
+if (softWav is not null && System.IO.File.Exists(softWav)) System.IO.File.Delete(softWav);
 if (failure is not null) throw new InvalidOperationException("Distribución compacta", failure);
 Console.WriteLine("1366×768: navegación interna, resumen en paralelo, configuración secundaria y estados incompletos: OK");
 static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
