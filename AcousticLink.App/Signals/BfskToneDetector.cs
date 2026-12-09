@@ -5,7 +5,9 @@ public sealed record BfskDetectionResult(double Energy0, double Energy1, int? Bi
     public FdmDecisionDiagnostics? FdmDiagnostics { get; init; }
     public ToneWindow? Window { get; init; }
     internal bool? BfskEnergyAccepted { get; init; }
-    public SymbolEvidence Evidence => new(Energy0, Energy1, FdmDiagnostics?.EnergyAccepted ?? BfskEnergyAccepted);
+    public AdaptiveSymbolEvidence? Adaptive { get; init; }
+    public SymbolEvidence OriginalEvidence => new(Energy0, Energy1, FdmDiagnostics?.EnergyAccepted ?? BfskEnergyAccepted);
+    public SymbolEvidence Evidence => Adaptive?.Adjusted ?? OriginalEvidence;
 }
 
 public sealed class BfskToneDetector
@@ -15,9 +17,10 @@ public sealed class BfskToneDetector
     public double MinimumEnergyRatio { get; }
     public double MinimumToneFraction { get; }
     public double MinimumDurationSeconds { get; }
+    private readonly DetectionSettings? settings;
 
     public BfskToneDetector(double minimumRms = 0.003, double minimumEnergyRatio = 4,
-        double minimumToneFraction = 0.5, double minimumDurationSeconds = 0.04)
+        double minimumToneFraction = 0.5, double minimumDurationSeconds = 0.04, DetectionSettings? settings = null)
     {
         if (!double.IsFinite(minimumRms) || minimumRms <= 0 ||
             !double.IsFinite(minimumEnergyRatio) || minimumEnergyRatio <= 1 ||
@@ -28,6 +31,7 @@ public sealed class BfskToneDetector
         MinimumEnergyRatio = minimumEnergyRatio;
         MinimumToneFraction = minimumToneFraction;
         MinimumDurationSeconds = minimumDurationSeconds;
+        this.settings = settings is { Mode: not DetectionMode.Fixed } ? settings : null;
     }
 
     public BfskDetectionResult Analyze(ReadOnlySpan<float> samples, int sampleRate)
@@ -56,6 +60,15 @@ public sealed class BfskToneDetector
         bool toneAccepted = strongest >= MinimumToneFraction * power;
         BfskDetectionResult Result(int? bit, string reason) => new(energy0, energy1, bit, reason)
         { Window = window, BfskEnergyAccepted = rmsAccepted && toneAccepted };
+        if (settings?.For(window) is { } pair)
+        {
+            bool fixedPresence = rmsAccepted && toneAccepted;
+            int? fixedBit = fixedPresence && strongest >= MinimumEnergyRatio * weakest ? energy0 > energy1 ? 0 : 1 : null;
+            var adaptive = pair.Evaluate(new(energy0, energy1, fixedPresence), fixedBit, MinimumEnergyRatio,
+                MinimumToneFraction * power);
+            return new(energy0, energy1, adaptive.Decision, adaptive.Reason)
+            { Window = window, BfskEnergyAccepted = fixedPresence, Adaptive = adaptive };
+        }
         if (!rmsAccepted)
             return Result(null, "Señal demasiado débil o silencio.");
         if (strongest < MinimumEnergyRatio * weakest)

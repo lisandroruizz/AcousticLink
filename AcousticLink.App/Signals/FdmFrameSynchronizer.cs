@@ -402,6 +402,8 @@ public sealed partial class FdmFrameSynchronizer
 
     private static double Contrast(BfskDetectionResult result, char bit)
     {
+        if (result.Adaptive is { } adaptive)
+            return adaptive.Adjusted.SupportFor(bit - '0') ?? 0;
         double total = result.Energy0 + result.Energy1;
         double difference = bit == '0' ? result.Energy0 - result.Energy1 : result.Energy1 - result.Energy0;
         return total > 0 ? difference / total : 0;

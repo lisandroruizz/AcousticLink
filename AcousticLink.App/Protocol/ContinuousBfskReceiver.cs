@@ -5,6 +5,7 @@ namespace AcousticLink.App.Protocol;
 // El micrófono permanece abierto; se rearma solamente el lector de una trama.
 public sealed class ContinuousBfskReceiver : IContinuousTextReceiver
 {
+    private readonly BfskToneDetector detector;
     public Guid SessionId { get; }
     private readonly int rate;
     private readonly bool hamming, erasures;
@@ -29,14 +30,15 @@ public sealed class ContinuousBfskReceiver : IContinuousTextReceiver
             current.Result.Channel.Reason, "Sin canal B") : null;
 
     public ContinuousBfskReceiver(int sampleRate, bool useHamming = false, bool recoverErasures = false,
-        Guid? sessionId = null)
+        Guid? sessionId = null, BfskToneDetector? detector = null)
     {
         SessionId = sessionId ?? Guid.NewGuid();
         if (sampleRate <= 2 * BfskToneGenerator.Bit1Frequency) throw new ArgumentOutOfRangeException(nameof(sampleRate));
         rate = sampleRate; hamming = useHamming; erasures = useHamming && recoverErasures;
+        this.detector = detector ?? new();
         buffer = new float[checked(rate * 30)]; reader = NewReader();
     }
-    private IncrementalBfskTextReceiver NewReader() => new(rate, hamming, erasures, lockFirstHeader: true);
+    private IncrementalBfskTextReceiver NewReader() => new(rate, hamming, erasures, lockFirstHeader: true, detector: detector);
 
     public void Append(ReadOnlySpan<float> samples, CancellationToken token = default)
     {
@@ -64,7 +66,7 @@ public sealed class ContinuousBfskReceiver : IContinuousTextReceiver
         if (nextHeader is null)
         {
             nextHeaderOffset = (int)Math.Round(dataStart * rate);
-            nextHeader = new BfskFrameSynchronizer().CreateHeaderSearch(rate);
+            nextHeader = new BfskFrameSynchronizer(detector).CreateHeaderSearch(rate);
         }
         var following = nextHeader.Advance(buffer.AsSpan(nextHeaderOffset, count - nextHeaderOffset), false, token);
         var channel = current.Channel;
@@ -107,7 +109,7 @@ public sealed class ContinuousBfskReceiver : IContinuousTextReceiver
         var current = reader.Current?.Result;
         if (current?.Synchronization.StartSeconds is not double start) return;
         var audio = buffer.AsSpan(0, end).ToArray();
-        var result = new BfskTextReceiver().ReceiveSynchronized(audio, rate, current.Synchronization, token, hamming, erasures);
+        var result = new BfskTextReceiver(detector).ReceiveSynchronized(audio, rate, current.Synchronization, token, hamming, erasures);
         var entry = new ContinuousReception(++nextId, origin + (long)Math.Round(start * rate),
             DateTimeOffset.Now, rate, audio, BfskPresentation.AsSingleChannel(result), hamming)
         { SessionId = SessionId, IsBfsk = true };

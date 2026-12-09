@@ -11,9 +11,9 @@ public sealed class IncrementalBfskTextReceiver : IIncrementalTextReceiver
     private readonly int rate;
     private readonly bool hamming, erasures, lockFirstHeader;
     private readonly BfskFrameSynchronizer.HeaderSearch search;
-    private readonly BfskSequenceDecoder decoder = new();
+    private readonly BfskSequenceDecoder decoder;
     private readonly FdmTextReceiver interpreter = new();
-    private readonly BfskTextReceiver receiver = new();
+    private readonly BfskTextReceiver receiver;
     private readonly List<BfskSymbolResult> symbols = [];
     private BfskSynchronizationResult? synchronization;
     private bool completed;
@@ -23,10 +23,13 @@ public sealed class IncrementalBfskTextReceiver : IIncrementalTextReceiver
     public LiveBfskReception? Current { get; private set; }
 
     public IncrementalBfskTextReceiver(int sampleRate, bool useHamming = false, bool recoverErasures = false,
-        int maximumSeconds = 30, bool lockFirstHeader = false)
+        int maximumSeconds = 30, bool lockFirstHeader = false, BfskToneDetector? detector = null)
     {
         if (maximumSeconds is < 1 or > 30) throw new ArgumentOutOfRangeException(nameof(maximumSeconds));
-        search = new BfskFrameSynchronizer().CreateHeaderSearch(sampleRate);
+        detector ??= new();
+        search = new BfskFrameSynchronizer(detector).CreateHeaderSearch(sampleRate);
+        decoder = new(detector);
+        receiver = new(detector);
         rate = sampleRate; hamming = useHamming; erasures = useHamming && recoverErasures;
         this.lockFirstHeader = lockFirstHeader;
         samples = new float[checked(sampleRate * maximumSeconds)];

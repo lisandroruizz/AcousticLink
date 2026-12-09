@@ -27,9 +27,16 @@ public sealed record BfskTextReceiveResult(BfskSynchronizationResult Synchroniza
 
 public sealed class BfskTextReceiver
 {
-    private readonly BfskFrameSynchronizer synchronizer = new();
-    private readonly BfskSequenceDecoder decoder = new();
+    private readonly BfskFrameSynchronizer synchronizer;
+    private readonly BfskSequenceDecoder decoder;
     private readonly FdmTextReceiver interpreter = new();
+
+    public BfskTextReceiver(BfskToneDetector? detector = null)
+    {
+        detector ??= new();
+        synchronizer = new(detector);
+        decoder = new(detector);
+    }
 
     public BfskTextReceiveResult Receive(ReadOnlySpan<float> samples, int sampleRate, CancellationToken token = default,
         bool useHamming = false, bool recoverErasures = false)

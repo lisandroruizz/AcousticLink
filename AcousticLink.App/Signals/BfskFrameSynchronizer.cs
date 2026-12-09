@@ -178,6 +178,11 @@ public sealed class BfskFrameSynchronizer
             int end = position + (int)Math.Round((i + 1) * BfskSequenceDecoder.BitDurationSeconds * rate);
             // Solo para afinar el tiempo: medir el intervalo completo penaliza mezclar tonos vecinos.
             var result = detector.Analyze(samples.Slice(begin, end - begin), rate);
+            if (result.Adaptive is { } adaptive)
+            {
+                score += adaptive.Adjusted.SupportFor(header[i] - '0') ?? 0;
+                continue;
+            }
             double expected = header[i] == '0' ? result.Energy0 : result.Energy1;
             double other = header[i] == '0' ? result.Energy1 : result.Energy0;
             double total = expected + other;

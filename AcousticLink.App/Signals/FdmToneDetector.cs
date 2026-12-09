@@ -12,9 +12,10 @@ public sealed class FdmToneDetector
     public double MinimumToneEnergy { get; }
     public double MinimumEnergyRatio { get; }
     public double MinimumDurationSeconds { get; }
+    private readonly DetectionSettings? settings;
 
     public FdmToneDetector(double minimumToneEnergy = 0.000009, double minimumEnergyRatio = 4,
-        double minimumDurationSeconds = 0.04)
+        double minimumDurationSeconds = 0.04, DetectionSettings? settings = null)
     {
         if (!double.IsFinite(minimumToneEnergy) || minimumToneEnergy <= 0 ||
             !double.IsFinite(minimumEnergyRatio) || minimumEnergyRatio <= 1 ||
@@ -23,6 +24,7 @@ public sealed class FdmToneDetector
         MinimumToneEnergy = minimumToneEnergy;
         MinimumEnergyRatio = minimumEnergyRatio;
         MinimumDurationSeconds = minimumDurationSeconds;
+        this.settings = settings is { Mode: not DetectionMode.Fixed } ? settings : null;
     }
 
     public FdmDetectionResult Analyze(ReadOnlySpan<float> samples, int sampleRate)
@@ -60,6 +62,13 @@ public sealed class FdmToneDetector
             true, strongest >= MinimumToneEnergy, strongest < MinimumToneEnergy ? null : strongest >= MinimumEnergyRatio * weakest);
         BfskDetectionResult Result(int? bit, string reason) => new(energy0, energy1, bit, reason)
         { Window = window, FdmDiagnostics = diagnostics };
+        if (settings?.For(window) is { } pair)
+        {
+            int? fixedBit = diagnostics.RatioAccepted == true ? energy0 > energy1 ? 0 : 1 : null;
+            var adaptive = pair.Evaluate(new(energy0, energy1, diagnostics.EnergyAccepted), fixedBit, MinimumEnergyRatio);
+            return new(energy0, energy1, adaptive.Decision, adaptive.Reason)
+            { Window = window, FdmDiagnostics = diagnostics, Adaptive = adaptive };
+        }
         if (strongest < MinimumToneEnergy)
             return Result(null, "Canal ausente o demasiado débil.");
         if (strongest < MinimumEnergyRatio * weakest)
