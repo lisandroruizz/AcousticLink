@@ -54,10 +54,9 @@ public sealed class BfskSequenceDecoder
             token.ThrowIfCancellationRequested();
             int start = (int)Math.Round(origin + i * step);
             int finish = (int)Math.Round(origin + (i + 1) * step);
-            int analysisStart = (int)Math.Round(origin + (i + 0.2) * step);
-            int analysisEnd = (int)Math.Round(origin + (i + 0.8) * step);
-            var detection = detector.Analyze(samples.Slice(analysisStart, analysisEnd - analysisStart), sampleRate);
-            symbols.Add(new(i, start, finish, analysisStart, analysisEnd - analysisStart, detection));
+            var (analysisStart, length) = SymbolWindows.Bounds(detector.CentralWindow, sampleRate, origin, step, i);
+            var detection = detector.Analyze(samples.Slice(analysisStart, length), sampleRate);
+            symbols.Add(new(i, start, finish, analysisStart, length, detection));
         }
         return new(symbols.AsReadOnly());
     }

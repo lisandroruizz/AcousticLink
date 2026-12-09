@@ -175,7 +175,7 @@ public sealed partial class FdmFrameSynchronizer
 
         public FdmDetectionResult Observe(ReadOnlySpan<float> samples, double origin, double symbolStep, int index)
         {
-            var (start, length) = FdmSequenceDecoder.CentralWindow(origin, symbolStep, index);
+            var (start, length) = owner.decoder.CentralWindow(rate, origin, symbolStep, index);
             return ObserveWindow(samples, start, length);
         }
 

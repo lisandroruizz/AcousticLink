@@ -13,6 +13,7 @@ public sealed class FdmToneDetector
     public double MinimumEnergyRatio { get; }
     public double MinimumDurationSeconds { get; }
     private readonly DetectionSettings? settings;
+    internal SymbolWindow CentralWindow { get; }
 
     public FdmToneDetector(double minimumToneEnergy = 0.000009, double minimumEnergyRatio = 4,
         double minimumDurationSeconds = 0.04, DetectionSettings? settings = null)
@@ -24,6 +25,7 @@ public sealed class FdmToneDetector
         MinimumToneEnergy = minimumToneEnergy;
         MinimumEnergyRatio = minimumEnergyRatio;
         MinimumDurationSeconds = minimumDurationSeconds;
+        CentralWindow = settings?.CentralWindow ?? SymbolWindow.Central60;
         this.settings = settings is { Mode: not DetectionMode.Fixed } ? settings : null;
     }
 

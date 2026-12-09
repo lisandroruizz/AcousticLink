@@ -398,6 +398,14 @@
       <ComboBoxItem Content="Adaptativo de ruido"/>
       <ComboBoxItem Content="Adaptativo completo"/>
     </ComboBox>
+    <TextBlock Text="Ventana central" Margin="0,8,0,2"/>
+    <ComboBox x:Name="ReceiverCentralWindow" SelectedIndex="0" Style="{StaticResource InspectorSelector}"
+              AutomationProperties.Name="Ventana central de recepción" SelectionChanged="ReceiverDetectionMode_Changed"
+              ToolTip="Se fija al iniciar la recepción. Los modos adaptativos requieren un perfil de la misma ventana.">
+      <ComboBoxItem Content="60 ms · referencia"/>
+      <ComboBoxItem Content="40 ms · experimental"/>
+      <ComboBoxItem Content="80 ms · experimental"/>
+    </ComboBox>
     <CheckBox x:Name="ReceiverWavCalibrationConfirmed" Visibility="Collapsed" Margin="0,5,0,0"
               Content="Este WAV comparte las condiciones del perfil" ToolTip="Confirmá la procedencia del archivo, el dispositivo y la ganancia usada."
               Checked="ReceiverWavCalibration_Changed" Unchecked="ReceiverWavCalibration_Changed"/>
@@ -546,6 +554,9 @@
             <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,10"><StackPanel>
               <TextBlock Text="02  REFERENCIA DE RUIDO" FontWeight="SemiBold" Margin="0,0,0,6"/>
               <TextBlock Text="Sin emisión intencional en el receptor." Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+              <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,6" TextWrapping="Wrap">
+                <Run Text="Ventana elegida en Receptor · "/><Run Text="{Binding SelectedItem.Content, ElementName=ReceiverCentralWindow, Mode=OneWay}"/>
+              </TextBlock>
               <WrapPanel><ComboBox x:Name="CalibrationNoiseDuration" SelectedIndex="0" Width="90" Margin="0,0,8,0"><ComboBoxItem Content="5 s" Tag="5"/><ComboBoxItem Content="3 s" Tag="3"/><ComboBoxItem Content="10 s" Tag="10"/><ComboBoxItem Content="20 s" Tag="20"/></ComboBox><Button x:Name="CalibrationNoiseButton" Content="Capturar referencia" Click="CalibrationNoise_Click" Style="{StaticResource Primary}"/></WrapPanel>
               <Button x:Name="CalibrationNoiseWavButton" Content="Importar WAV de ruido…" Click="CalibrationNoiseWav_Click" Margin="0,6,0,0"/>
               <TextBlock x:Name="CalibrationNoiseStepText" Text="Pendiente · comenzá aquí" Foreground="{StaticResource WarningBrush}" Margin="0,7,0,0"/>

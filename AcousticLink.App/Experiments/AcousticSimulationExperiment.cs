@@ -18,6 +18,7 @@ public sealed record AcousticSimulationRequest(string Scenario, ExperimentMode M
     public double? NoTransmissionSeconds { get; init; }
     public bool AlternatingControl { get; init; }
     public DetectionMode DetectionMode { get; init; }
+    public SymbolWindow CentralWindow { get; init; } = SymbolWindow.Central60;
     public AcousticChannelConfiguration? CalibrationChannel { get; init; }
 }
 
@@ -179,7 +180,9 @@ public static class AcousticSimulationExperiment
         FdmHeaderSearchDiagnostics? diagnostics = null;
         FdmHeaderRanking? ranking = null;
         bool ambiguous = false;
-        var detection = new DetectionSettings(request.DetectionMode, calibration?.Profile, CalibrationOrigin.Simulation);
+        var detection = new DetectionSettings(request.DetectionMode, calibration?.Profile, CalibrationOrigin.Simulation,
+            centralWindow: request.CentralWindow);
+        bool useDefaultDetector = request.DetectionMode == DetectionMode.Fixed && request.CentralWindow == SymbolWindow.Central60;
         long start = Stopwatch.GetTimestamp();
         long allocationStart = GC.GetAllocatedBytesForCurrentThread();
         TimeSpan elapsed;
@@ -187,7 +190,7 @@ public static class AcousticSimulationExperiment
         if (request.Mode == ExperimentMode.Fdm)
         {
             var synchronizer = new FdmFrameSynchronizer(request.FdmCriterion,
-                detector: request.DetectionMode == DetectionMode.Fixed ? null : new FdmToneDetector(settings: detection),
+                detector: useDefaultDetector ? null : new FdmToneDetector(settings: detection),
                 toleratePreambleErasures: !request.StrictFdm);
             var receiver = new FdmTextReceiver(synchronizer);
             var reception = receiver.Receive(samples, rate, token, request.Hamming, request.RecoverErasures);
@@ -211,7 +214,7 @@ public static class AcousticSimulationExperiment
         }
         else
         {
-            var detector = request.DetectionMode == DetectionMode.Fixed ? null : new BfskToneDetector(settings: detection);
+            var detector = useDefaultDetector ? null : new BfskToneDetector(settings: detection);
             var received = new BfskTextReceiver(detector: detector).Receive(samples, rate, token, request.Hamming, request.RecoverErasures);
             elapsed = Stopwatch.GetElapsedTime(start);
             allocated = GC.GetAllocatedBytesForCurrentThread() - allocationStart;

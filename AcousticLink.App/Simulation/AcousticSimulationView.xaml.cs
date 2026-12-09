@@ -59,6 +59,7 @@ public partial class AcousticSimulationView : UserControl
         Hamming.IsChecked = Recover.IsChecked = false;
         FdmCriterion.SelectedIndex = 0;
         SimulationDetectionMode.SelectedIndex = 0;
+        SimulationCentralWindow.SelectedIndex = 0;
         Seed.Text = "42";
         Repetitions.Text = "3";
         Sweep.SelectedIndex = 0;
@@ -183,6 +184,7 @@ public partial class AcousticSimulationView : UserControl
             Recover.IsChecked = request.RecoverErasures;
             FdmCriterion.SelectedIndex = request.StrictFdm ? 3 : request.AdvancedFdm ? 4 : request.SoftFdm ? 1 : 0;
             SimulationDetectionMode.SelectedIndex = (int)request.DetectionMode;
+            SimulationCentralWindow.SelectedIndex = SymbolWindows.SelectionIndex(request.CentralWindow);
             Seed.Text = request.Seed.ToString(CultureInfo.CurrentCulture);
             Repetitions.Text = "1";
             Sweep.SelectedIndex = 0;
@@ -228,6 +230,7 @@ public partial class AcousticSimulationView : UserControl
             AdvancedFdm = IsFdm && FdmCriterion.SelectedIndex == 4,
             DetectionMode = SimulationDetectionMode.SelectedIndex is 1 or 2
                 ? (DetectionMode)SimulationDetectionMode.SelectedIndex : DetectionMode.Fixed,
+            CentralWindow = SymbolWindows.FromSelection(SimulationCentralWindow.SelectedIndex),
             Background = noise == AcousticNoiseKind.Wav ? background : null
         };
     }
@@ -424,7 +427,7 @@ public partial class AcousticSimulationView : UserControl
         string target = r.Channel.NoiseKind == AcousticNoiseKind.None ? "" :
             r.Channel.NoiseLevel == AcousticNoiseLevel.TargetSnr ? $" · SNR objetivo {r.Channel.TargetSnrDb:0.##} dB" :
             $" · RMS de ruido objetivo {r.Channel.FixedNoiseRms:G4}";
-        TrialInfo.Text = $"Escenario base: {r.Scenario} · {r.Mode.ToString().ToUpperInvariant()} · {protection}{syncMode} · {DetectorLabel(r.DetectionMode)}\n" +
+        TrialInfo.Text = $"Escenario base: {r.Scenario} · {r.Mode.ToString().ToUpperInvariant()} · {protection}{syncMode} · {DetectorLabel(r.DetectionMode)} · ventana {(int)r.CentralWindow} ms\n" +
             $"{noise}{target} · SNR digital obtenida {snr}";
         TrialDetails.Text =
             $"{trial.SampleRate:N0} Hz · símbolo 100 ms · emisión {m.OriginalSeconds:0.###} s · observación {m.ObservedSeconds:0.###} s\n" +
@@ -447,8 +450,8 @@ public partial class AcousticSimulationView : UserControl
                 $" · RMS ambiental configurado {calibration.EnvironmentalNoiseRms:G4} · {calibration.Elapsed.TotalMilliseconds:0.0} ms\n" +
                 trial.DetectionStatus;
             foreach (var carrier in calibration.Profile.Carriers)
-                TrialDetails.Text += $"\n{carrier.Frequency:0} Hz · ruido 100/60 ms {carrier.Full.Median:G4}/{carrier.Central.Median:G4}" +
-                    $" · umbral 100/60 ms {carrier.FullThreshold?.ToString("G4") ?? "—"}/{carrier.CentralThreshold?.ToString("G4") ?? "—"}" +
+                TrialDetails.Text += $"\n{carrier.Frequency:0} Hz · ruido 100/{(int)r.CentralWindow} ms {carrier.Full.Median:G4}/{carrier.Central.Median:G4}" +
+                    $" · umbral 100/{(int)r.CentralWindow} ms {carrier.FullThreshold?.ToString("G4") ?? "—"}/{carrier.CentralThreshold?.ToString("G4") ?? "—"}" +
                     $" · respuesta {carrier.Tone?.RelativeResponse.ToString("G4") ?? "—"} · {carrier.Central.Status}";
         }
         foreach (var channel in trial.Channels)

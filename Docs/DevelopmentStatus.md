@@ -1,5 +1,15 @@
 # Estado de desarrollo de AcousticLink
 
+## Ventanas de recepción · Etapa 6
+
+Rama `feature/audio-preprocessing` desde `28d76c9`, cierre de Calibración adaptativa.
+
+- [Ventanas de recepción](VentanasRecepcion.md) añade 40 y 80 ms como opciones experimentales de adquisición y decodificación BFSK/FDM. Los 60 ms siguen como referencia y el refinamiento temporal conserva la puntuación de 100 ms. Completo calibra el ruido para la ventana elegida. Se mantiene la selección por sesión, el modo Fijo y el criterio Referencia como iniciales.
+- En 12 transmisiones pareadas por ventana, Avanzado + Completo obtuvo 15 CRC válidos con 60 ms y 16 con cada alternativa. 40 ms recuperó A con interferencia de 1897 Hz y redujo la mediana de recepción. 80 ms recuperó B en Aula Potenciado sin Hamming y redujo los inconclusos observados de 54 a 30. Cuatro controles por ventana dieron cero cabeceras falsas. Se conservó Goertzel rectangular sin filtros.
+- Sigue pendiente el caso BFSK continuo de dos tramas cuando el búfer termina en el último símbolo. Se reprodujo el truncamiento de la segunda con las tres ventanas y ambas tramas validaron con 50 ms de cola. Los resultados de esta etapa son digitales. Sigue pendiente la validación acústica física.
+- Aprobaron `VerifyAudioWindows`, `VerifySoftSymbolEvidence`, `VerifyBfskSynchronization`, `VerifyFdmSynchronization`, `VerifyAdvancedSynchronization`, `VerifyAdaptiveCalibration` y `VerifyHammingErasureRecovery`. `VerifyContinuousPaced` con Completo y bloques de 5 ms validó BFSK y FDM con 40 y 80 ms, con cero bloques rechazados. La compilación WPF y `git diff --check` aprobaron. Los controles WPF se instanciaron en la prueba temporizada sintética.
+- `AGENTS.md` registra la metodología permanente de exploración acotada, checks dirigidos y uso selectivo de subagentes y renders.
+
 ## Calibración acústica adaptativa · Etapa 5
 
 Rama `feature/adaptive-calibration` desde `c79de6e`, cierre de Sincronización avanzada.

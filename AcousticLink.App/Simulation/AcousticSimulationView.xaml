@@ -103,6 +103,12 @@
                                 <ComboBoxItem Content="Adaptativo completo"/>
                                 <ComboBoxItem Content="Comparar los tres detectores"/>
                             </ComboBox>
+                            <TextBlock Text="Ventana central" Style="{StaticResource SimulationLabel}"/>
+                            <ComboBox x:Name="SimulationCentralWindow" SelectedIndex="0" AutomationProperties.Name="Ventana central de simulación">
+                                <ComboBoxItem Content="60 ms · referencia"/>
+                                <ComboBoxItem Content="40 ms · experimental"/>
+                                <ComboBoxItem Content="80 ms · experimental"/>
+                            </ComboBox>
                             <CheckBox x:Name="Hamming" Content="Hamming (7,4)" Margin="0,5,0,0"
                                       Checked="Transmission_Changed" Unchecked="Transmission_Changed"/>
                             <CheckBox x:Name="Recover" Content="Recuperar borrados de datos"/>

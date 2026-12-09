@@ -92,14 +92,10 @@ public sealed class FdmSequenceDecoder
     internal FdmDetectionResult DetectSymbol(ReadOnlySpan<float> samples, int sampleRate, double origin,
         double step, int index, out int centerStart, out int length)
     {
-        (centerStart, length) = CentralWindow(origin, step, index);
+        (centerStart, length) = CentralWindow(sampleRate, origin, step, index);
         return detector.Analyze(samples.Slice(centerStart, length), sampleRate);
     }
 
-    internal static (int Start, int Length) CentralWindow(double origin, double step, int index)
-    {
-        int start = (int)Math.Round(origin + (index + 0.2) * step);
-        int end = (int)Math.Round(origin + (index + 0.8) * step);
-        return (start, end - start);
-    }
+    internal (int Start, int Length) CentralWindow(int sampleRate, double origin, double step, int index) =>
+        SymbolWindows.Bounds(detector.CentralWindow, sampleRate, origin, step, index);
 }

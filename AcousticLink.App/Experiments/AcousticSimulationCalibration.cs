@@ -29,7 +29,8 @@ public sealed record AcousticSimulationCalibration(AcousticCalibrationProfile Pr
             calibrationChannel with { LeadingMs = 0, OffsetMs = 0, TrailingMs = 0, Reflections = [] },
             noiseSeed, headerSamples: null, background: null, token: token, environmentalNoiseRms: rms);
         var mode = request.Mode == ExperimentMode.Fdm ? CalibrationMode.Fdm : CalibrationMode.Bfsk;
-        var profile = AdaptiveCalibration.MeasureNoise(ambient.Samples, rate, mode, CalibrationOrigin.Simulation, token: token);
+        var profile = AdaptiveCalibration.MeasureNoise(ambient.Samples, rate, mode, CalibrationOrigin.Simulation,
+            token: token, centralWindow: request.CentralWindow);
         var tones = simulator.Apply(AcousticCalibration.Generate(mode), rate, calibrationChannel with {
             LeadingMs = Math.Max(environment.LeadingMs, 200),
             TrailingMs = Math.Max(environment.TrailingMs, 200)

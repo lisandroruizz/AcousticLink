@@ -18,6 +18,7 @@ public sealed class BfskToneDetector
     public double MinimumToneFraction { get; }
     public double MinimumDurationSeconds { get; }
     private readonly DetectionSettings? settings;
+    internal SymbolWindow CentralWindow { get; }
 
     public BfskToneDetector(double minimumRms = 0.003, double minimumEnergyRatio = 4,
         double minimumToneFraction = 0.5, double minimumDurationSeconds = 0.04, DetectionSettings? settings = null)
@@ -31,6 +32,7 @@ public sealed class BfskToneDetector
         MinimumEnergyRatio = minimumEnergyRatio;
         MinimumToneFraction = minimumToneFraction;
         MinimumDurationSeconds = minimumDurationSeconds;
+        CentralWindow = settings?.CentralWindow ?? SymbolWindow.Central60;
         this.settings = settings is { Mode: not DetectionMode.Fixed } ? settings : null;
     }
 

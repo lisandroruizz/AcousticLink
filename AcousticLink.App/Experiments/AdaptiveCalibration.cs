@@ -34,12 +34,13 @@ public sealed class AcousticCalibrationProfile
     public int SampleRate => NoiseLevel.SampleRate;
     public int FullSamples { get; }
     public int CentralSamples { get; }
+    public SymbolWindow CentralWindow { get; }
     public double NominalToneAmplitude => AcousticCalibration.TestAmplitude;
     public IReadOnlyList<CarrierCalibration> Carriers { get; }
 
     internal AcousticCalibrationProfile(CalibrationMode mode, CalibrationOrigin origin, string? deviceId,
         CalibrationLevel noiseLevel, CarrierCalibration[] carriers, CalibrationLevel? toneLevel = null,
-        double? toneStartSeconds = null)
+        double? toneStartSeconds = null, SymbolWindow centralWindow = SymbolWindow.Central60)
     {
         Mode = mode;
         Origin = origin;
@@ -47,7 +48,8 @@ public sealed class AcousticCalibrationProfile
         CreatedAtUtc = DateTimeOffset.UtcNow;
         NoiseLevel = noiseLevel;
         FullSamples = (int)Math.Round(SampleRate * FdmSequenceDecoder.SymbolDurationSeconds);
-        CentralSamples = (int)Math.Round(SampleRate * FdmSequenceDecoder.SymbolDurationSeconds * .6);
+        CentralWindow = centralWindow;
+        CentralSamples = SymbolWindows.CalibrationSampleCount(centralWindow, SampleRate);
         ToneLevel = toneLevel;
         ToneStartSeconds = toneStartSeconds;
         Carriers = Array.AsReadOnly(carriers);
@@ -68,27 +70,30 @@ public static class AdaptiveCalibration
         noise.IsUsable && NoiseMargin * noise.UpperPercentile > MaximumThreshold;
 
     public static AcousticCalibrationProfile MeasureNoise(float[] samples, int rate, CalibrationMode mode,
-        CalibrationOrigin origin, string? deviceId = null, CancellationToken token = default)
+        CalibrationOrigin origin, string? deviceId = null, CancellationToken token = default,
+        SymbolWindow centralWindow = SymbolWindow.Central60)
     {
         ArgumentNullException.ThrowIfNull(samples);
         if (!Enum.IsDefined(mode) || !Enum.IsDefined(origin)) throw new ArgumentException("Origen o modalidad inválidos.");
+        if (!Enum.IsDefined(centralWindow)) throw new ArgumentOutOfRangeException(nameof(centralWindow));
         var level = AcousticCalibration.Level(samples, rate);
         if (level.DurationSeconds is < 1 or > 30)
             throw new ArgumentException("Se requieren entre 1 y 30 segundos de referencia ambiental.", nameof(samples));
 
         var frequencies = AcousticCalibration.Frequencies(mode);
         bool missingInput = origin == CalibrationOrigin.Microphone && !samples.Any(v => v != samples[0]);
-        var full = NoiseStatistics(samples, rate, frequencies, FdmSequenceDecoder.SymbolDurationSeconds, missingInput, token);
-        var central = NoiseStatistics(samples, rate, frequencies, FdmSequenceDecoder.SymbolDurationSeconds * .6, missingInput, token);
+        int fullLength = (int)Math.Round(rate * FdmSequenceDecoder.SymbolDurationSeconds);
+        var full = NoiseStatistics(samples, rate, frequencies, fullLength, missingInput, token);
+        var central = NoiseStatistics(samples, rate, frequencies, SymbolWindows.CalibrationSampleCount(centralWindow, rate),
+            missingInput, token);
         var carriers = new CarrierCalibration[frequencies.Length];
         for (int i = 0; i < frequencies.Length; i++) carriers[i] = new(frequencies[i], full[i], central[i]);
-        return new(mode, origin, deviceId, level, carriers);
+        return new(mode, origin, deviceId, level, carriers, centralWindow: centralWindow);
     }
 
-    private static CarrierNoise[] NoiseStatistics(float[] samples, int rate, double[] frequencies, double seconds, bool missingInput,
+    private static CarrierNoise[] NoiseStatistics(float[] samples, int rate, double[] frequencies, int length, bool missingInput,
         CancellationToken token)
     {
-        int length = (int)Math.Round(rate * seconds);
         int count = samples.Length / length;
         var energies = new double[frequencies.Length][];
         for (int f = 0; f < frequencies.Length; f++) energies[f] = new double[count];
@@ -188,7 +193,7 @@ public static class AdaptiveCalibration
             carriers[i] = profile.Carriers[i] with { Tone = own, PowerGain = gain };
         }
         return new(profile.Mode, profile.Origin, profile.DeviceId, profile.NoiseLevel, carriers, level,
-            bestStart < 0 ? null : bestStart * hopSeconds);
+            bestStart < 0 ? null : bestStart * hopSeconds, profile.CentralWindow);
     }
 
     private static (CarrierResponse Response, double Support) EvaluateTone(double[,] energy, bool[] valid,

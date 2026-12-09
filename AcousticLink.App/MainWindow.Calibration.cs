@@ -99,6 +99,7 @@ public partial class MainWindow
         int seconds = noiseStage ? int.Parse(((ComboBoxItem)CalibrationNoiseDuration.SelectedItem).Tag.ToString()!) : 10;
         int revision = ++calibrationRevision;
         var mode = SelectedCalibrationMode;
+        var centralWindow = SelectedCentralWindow;
         string device = CalibrationDeviceText.Text.Trim();
         if (device.Length == 0) { CalibrationStateText.Text = "Identifique el dispositivo y las condiciones del ensayo."; return; }
         calibrationBusy = true;
@@ -147,7 +148,8 @@ public partial class MainWindow
                 var (result, profile) = await Task.Run(() => (
                     AcousticCalibration.MeasureNoise(samples, recording.SampleRate, mode,
                         device + " · " + calibrationCapture.FormatDescription, "Micrófono", cancellation.Token),
-                    AdaptiveCalibration.MeasureNoise(samples, recording.SampleRate, mode, CalibrationOrigin.Microphone, identity, cancellation.Token)), cancellation.Token);
+                    AdaptiveCalibration.MeasureNoise(samples, recording.SampleRate, mode, CalibrationOrigin.Microphone,
+                        identity, cancellation.Token, centralWindow)), cancellation.Token);
                 if (revision != calibrationRevision || closing) return;
                 ShowCalibrationNoise(result, profile);
             }
@@ -258,6 +260,7 @@ public partial class MainWindow
         if (dialog.ShowDialog(this) != true) return;
         int revision = ++calibrationRevision;
         var mode = SelectedCalibrationMode;
+        var centralWindow = SelectedCentralWindow;
         var reference = calibrationNoise;
         var noiseProfile = calibrationNoiseProfile;
         calibrationBusy = true;
@@ -292,7 +295,7 @@ public partial class MainWindow
                 if (noiseStage)
                     return (AcousticCalibration.MeasureNoise(samples, audio.SampleRate, mode, device, recording.Source, cancellation.Token),
                         (CalibrationResult?)null, AdaptiveCalibration.MeasureNoise(samples, audio.SampleRate, mode,
-                            CalibrationOrigin.Wav, token: cancellation.Token));
+                            CalibrationOrigin.Wav, token: cancellation.Token, centralWindow: centralWindow));
                 return ((CalibrationNoise?)null, AcousticCalibration.Analyze(samples, audio.SampleRate, mode, reference!, recording.Source,
                         cancellation.Token, comparableReference: false),
                     noiseProfile?.Origin == CalibrationOrigin.Wav

@@ -16,18 +16,22 @@ public sealed class DetectionSettings
     public AcousticCalibrationProfile? Profile { get; }
     public CalibrationOrigin ReceptionOrigin { get; }
     public string? DeviceId { get; }
+    public SymbolWindow CentralWindow { get; }
 
     public DetectionSettings(DetectionMode mode, AcousticCalibrationProfile? profile, CalibrationOrigin receptionOrigin,
-        string? deviceId = null)
+        string? deviceId = null, SymbolWindow centralWindow = SymbolWindow.Central60)
     {
         if (!Enum.IsDefined(mode) || !Enum.IsDefined(receptionOrigin)) throw new ArgumentException("Modo u origen inválido.");
         Mode = mode;
         Profile = profile;
         ReceptionOrigin = receptionOrigin;
         DeviceId = deviceId;
+        if (!Enum.IsDefined(centralWindow)) throw new ArgumentOutOfRangeException(nameof(centralWindow));
+        CentralWindow = centralWindow;
         if (mode == DetectionMode.Fixed) return;
         incompatibility = profile is null ? "sin perfil de calibración" :
             profile.Origin != receptionOrigin ? "origen incompatible" :
+            profile.CentralWindow != centralWindow ? "ventana central incompatible" :
             receptionOrigin == CalibrationOrigin.Microphone &&
                 (string.IsNullOrWhiteSpace(deviceId) || !string.Equals(deviceId, profile.DeviceId, StringComparison.Ordinal))
                 ? "micrófono distinto o sin identificar" : null;
@@ -61,7 +65,7 @@ public sealed class DetectionSettings
                 DetectionMode.AdaptiveNoise => Mode == DetectionMode.AdaptiveFull ? "adaptativo de ruido (tonos insuficientes)" : "adaptativo de ruido",
                 _ => "fijo (sin referencia ambiental válida)"
             };
-            string label = central?.Mode == full?.Mode ? Label(central) : $"{Label(central)} a 60 ms, {Label(full)} a 100 ms";
+            string label = central?.Mode == full?.Mode ? Label(central) : $"{Label(central)} a {(int)CentralWindow} ms, {Label(full)} a 100 ms";
             return central is { Block0: true } or { Block1: true } || full is { Block0: true } or { Block1: true }
                 ? label + " (portadora bloqueada por ruido)" : label;
         }

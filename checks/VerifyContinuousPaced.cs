@@ -28,6 +28,9 @@ var thread = new Thread(() =>
         var type = typeof(MainWindow).GetNestedType("ListeningSession", flags)!;
         var capture = (AudioCaptureService)typeof(MainWindow).GetField("capture", flags)!.GetValue(window)!;
         bool adaptive = Environment.GetEnvironmentVariable("ACOUSTICLINK_ADAPTIVE") == "1";
+        var centralWindow = Enum.TryParse<SymbolWindow>(
+            Environment.GetEnvironmentVariable("ACOUSTICLINK_CENTRAL_WINDOW"), out var selected)
+            ? selected : SymbolWindow.Central60;
         AcousticCalibrationProfile? profile = null;
         if (adaptive)
         {
@@ -40,7 +43,8 @@ var thread = new Thread(() =>
             float[] ambient = Enumerable.Range(0, 4 * rate).Select(_ => (float)(.01 * (2 * ambientRandom.NextDouble() - 1))).ToArray();
             string identity = $"{device}\n{format}";
             profile = AdaptiveCalibration.MeasureTones(AdaptiveCalibration.MeasureNoise(ambient, rate,
-                CalibrationMode.Fdm, CalibrationOrigin.Microphone, identity), AcousticCalibration.Generate(CalibrationMode.Fdm), rate);
+                CalibrationMode.Fdm, CalibrationOrigin.Microphone, identity, centralWindow: centralWindow),
+                AcousticCalibration.Generate(CalibrationMode.Fdm), rate);
         }
         object? Call(string name, params object[] args) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(window, args);
         void Run(string name, bool bfsk, float[] audio, bool refreshUi, long expectedReceipts,
@@ -48,6 +52,7 @@ var thread = new Thread(() =>
         {
             var session = Activator.CreateInstance(type, true)!;
             type.GetField("IsBfsk")!.SetValue(session, bfsk);
+            type.GetField("CentralWindow")!.SetValue(session, centralWindow);
             if (adaptive)
             {
                 type.GetField("DetectionMode")!.SetValue(session, DetectionMode.AdaptiveFull);
@@ -103,9 +108,11 @@ var thread = new Thread(() =>
                     active.Received += reception =>
                     {
                         if (reception.Result.ChannelA.Block?.Symbols.All(s =>
-                            s.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull) == true &&
+                            s.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull &&
+                            s.AnalysisSampleCount == (int)centralWindow * 48) == true &&
                             (bfsk || reception.Result.ChannelB.Block?.Symbols.All(s =>
-                                s.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull) == true))
+                                s.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull &&
+                                s.AnalysisSampleCount == (int)centralWindow * 48) == true))
                             Interlocked.Increment(ref adaptiveReceipts);
                     };
                 }
@@ -132,6 +139,15 @@ var thread = new Thread(() =>
         }
         var bfsk = new BfskTextModem().Generate("Hola");
         var fdm = new FdmBitstreamGenerator().GenerateTextFrames("Hola", "Mundo");
+        if (centralWindow != SymbolWindow.Central60)
+        {
+            Run($"BFSK/{(int)centralWindow} ms/5 ms", true,
+                new BfskTextModem().Generate("a").Concat(new float[2400]).ToArray(), true, 1, 240, 5);
+            Run($"FDM/{(int)centralWindow} ms/5 ms", false,
+                new FdmBitstreamGenerator().GenerateTextFrames("a", "b").Concat(new float[2400]).ToArray(), true, 1, 240, 5);
+            window.Close(); app.Shutdown();
+            return;
+        }
         var random = new Random(719);
         var noise = Enumerable.Range(0, 48000 * 4).Select(_ => (float)((random.NextDouble() - .5) * .04)).ToArray();
         if (Environment.GetEnvironmentVariable("ACOUSTICLINK_COMPARISON_LOAD") == "1")

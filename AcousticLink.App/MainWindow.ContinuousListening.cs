@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         public FdmSynchronizationCriterion FdmCriterion;
         public DetectionMode DetectionMode;
+        public SymbolWindow CentralWindow = SymbolWindow.Central60;
         public AcousticCalibrationProfile? Profile;
         public readonly record struct QueuedBlock(float[] Samples, int Rate, long EnqueuedAt);
         public sealed class Timing
@@ -101,7 +102,7 @@ public partial class MainWindow
         var session = new ListeningSession
         {
             IsBfsk = IsBfskReceive, FdmCriterion = SelectedFdmCriterion,
-            DetectionMode = SelectedDetectionMode, Profile = appliedCalibration
+            DetectionMode = SelectedDetectionMode, Profile = appliedCalibration, CentralWindow = SelectedCentralWindow
         };
         session.Diagnostics = new(session.IsBfsk ? "BFSK" : "FDM", "Micrófono · escucha continua", true,
             session.IsBfsk, sessionId: session.Id);
@@ -192,7 +193,7 @@ public partial class MainWindow
                 if (session.Receiver is null)
                 {
                     var settings = new DetectionSettings(session.DetectionMode, session.Profile, CalibrationOrigin.Microphone,
-                        CaptureIdentity(capture.DeviceId, capture.FormatDescription));
+                        CaptureIdentity(capture.DeviceId, capture.FormatDescription), session.CentralWindow);
                     session.Diagnostics?.Note("Detector de sesión", settings.Status(block.Rate, session.IsBfsk));
                     session.Receiver = session.IsBfsk ? new ContinuousBfskReceiver(block.Rate, hamming, erasures, session.Id,
                             detector: new BfskToneDetector(settings: settings))
