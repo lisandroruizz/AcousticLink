@@ -175,6 +175,32 @@ var thread = new Thread(() =>
         window.Height = 600;
         Pump();
         Snapshot("simulacion-avanzada-820");
+        var detector = Find<ComboBox>("SimulationDetectionMode");
+        Require(detector.SelectedIndex == 0, "El detector fijo es el valor predeterminado");
+        detector.SelectedIndex = 3;
+        Click("RunButton");
+        Require(status.Text.Contains("un solo criterio"), "La comparación de detectores conserva un criterio de sincronización");
+        criterion.SelectedIndex = 4;
+        Find<ComboBox>("Preset").SelectedIndex = 0;
+        Click("RunButton");
+        WaitUntil(() => run.IsEnabled);
+        Require(trials.Items.Count == 3 && Find<ComboBox>("GroupSelector").Items.Count == 3,
+            "Comparación pareada de tres detectores en Simulación");
+        trials.SelectedIndex = 2;
+        Find<ComboBox>("GroupSelector").SelectedIndex = 2;
+        Require(Find<TextBlock>("TrialInfo").Text.Contains("Adaptativo completo") &&
+            Find<TextBlock>("TrialDetails").Text.Contains("Calibración digital") &&
+            Find<TextBlock>("TrialDetails").Text.Contains("A adaptativo completo"),
+            "El resultado distingue detector, origen sintético y modo aplicado");
+        foreach (var (width, height) in new[] { (1366, 768), (1093, 614), (820, 600) })
+        {
+            window.Width = width;
+            window.Height = height;
+            detector.BringIntoView();
+            Pump();
+            Snapshot($"simulacion-adaptativa-{width}");
+        }
+        detector.SelectedIndex = 0;
         criterion.SelectedIndex = 0;
 
         Find<ComboBox>("Preset").SelectedIndex = 9;

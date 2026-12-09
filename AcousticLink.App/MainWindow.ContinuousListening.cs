@@ -5,6 +5,7 @@ using System.IO;
 using System.Threading.Channels;
 using System.Windows;
 using System.Windows.Controls;
+using AcousticLink.App.Experiments;
 using AcousticLink.App.Protocol;
 using AcousticLink.App.Signals;
 using AcousticLink.App.Visualization;
@@ -16,6 +17,8 @@ public partial class MainWindow
     private sealed class ListeningSession
     {
         public FdmSynchronizationCriterion FdmCriterion;
+        public DetectionMode DetectionMode;
+        public AcousticCalibrationProfile? Profile;
         public readonly record struct QueuedBlock(float[] Samples, int Rate, long EnqueuedAt);
         public sealed class Timing
         {
@@ -95,7 +98,11 @@ public partial class MainWindow
         continuousLastError = "";
         ReceiverSignalMonitor.BeginLive("Escucha continua · esperando muestras reales…");
         if (MonitorSourceComboBox.SelectedIndex == 0) DashboardSignalMonitor.BeginLive("Micrófono continuo · esperando muestras…");
-        var session = new ListeningSession { IsBfsk = IsBfskReceive, FdmCriterion = SelectedFdmCriterion };
+        var session = new ListeningSession
+        {
+            IsBfsk = IsBfskReceive, FdmCriterion = SelectedFdmCriterion,
+            DetectionMode = SelectedDetectionMode, Profile = appliedCalibration
+        };
         session.Diagnostics = new(session.IsBfsk ? "BFSK" : "FDM", "Micrófono · escucha continua", true,
             session.IsBfsk, sessionId: session.Id);
         continuousListening = session;
@@ -184,9 +191,13 @@ public partial class MainWindow
                 session.QueueWait.Add(blockStarted - block.EnqueuedAt);
                 if (session.Receiver is null)
                 {
-                    session.Receiver = session.IsBfsk ? new ContinuousBfskReceiver(block.Rate, hamming, erasures, session.Id)
+                    var settings = new DetectionSettings(session.DetectionMode, session.Profile, CalibrationOrigin.Microphone,
+                        CaptureIdentity(capture.DeviceId, capture.FormatDescription));
+                    session.Diagnostics?.Note("Detector de sesión", settings.Status(block.Rate, session.IsBfsk));
+                    session.Receiver = session.IsBfsk ? new ContinuousBfskReceiver(block.Rate, hamming, erasures, session.Id,
+                            detector: new BfskToneDetector(settings: settings))
                         : new ContinuousFdmReceiver(block.Rate, hamming, erasures, session.Id,
-                            new FdmFrameSynchronizer(session.FdmCriterion));
+                            new FdmFrameSynchronizer(session.FdmCriterion, new FdmToneDetector(settings: settings)));
                     session.Receiver.Received += entry =>
                     {
                         session.Diagnostics?.ObserveProgress(entry.Result, entry.StartSample);

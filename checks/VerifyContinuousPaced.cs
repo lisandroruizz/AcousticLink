@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Threading;
 using AcousticLink.App;
 using AcousticLink.App.Audio;
+using AcousticLink.App.Experiments;
 using AcousticLink.App.Protocol;
 using AcousticLink.App.Signals;
 using AcousticLink.App.Visualization;
@@ -26,12 +27,32 @@ var thread = new Thread(() =>
             ((DispatcherTimer)typeof(MainWindow).GetField(name, flags)!.GetValue(window)!).Stop();
         var type = typeof(MainWindow).GetNestedType("ListeningSession", flags)!;
         var capture = (AudioCaptureService)typeof(MainWindow).GetField("capture", flags)!.GetValue(window)!;
+        bool adaptive = Environment.GetEnvironmentVariable("ACOUSTICLINK_ADAPTIVE") == "1";
+        AcousticCalibrationProfile? profile = null;
+        if (adaptive)
+        {
+            const int rate = 48000;
+            const string device = "Entrada sintética de prueba";
+            const string format = "48000 Hz · mono de prueba";
+            typeof(AudioCaptureService).GetField("deviceId", flags)!.SetValue(capture, device);
+            typeof(AudioCaptureService).GetField("format", flags)!.SetValue(capture, format);
+            var ambientRandom = new Random(71);
+            float[] ambient = Enumerable.Range(0, 4 * rate).Select(_ => (float)(.01 * (2 * ambientRandom.NextDouble() - 1))).ToArray();
+            string identity = $"{device}\n{format}";
+            profile = AdaptiveCalibration.MeasureTones(AdaptiveCalibration.MeasureNoise(ambient, rate,
+                CalibrationMode.Fdm, CalibrationOrigin.Microphone, identity), AcousticCalibration.Generate(CalibrationMode.Fdm), rate);
+        }
         object? Call(string name, params object[] args) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(window, args);
         void Run(string name, bool bfsk, float[] audio, bool refreshUi, long expectedReceipts,
             int blockSize = 4800, int cadenceMs = 100, bool burst = false, bool comparisonLoad = false)
         {
             var session = Activator.CreateInstance(type, true)!;
             type.GetField("IsBfsk")!.SetValue(session, bfsk);
+            if (adaptive)
+            {
+                type.GetField("DetectionMode")!.SetValue(session, DetectionMode.AdaptiveFull);
+                type.GetField("Profile")!.SetValue(session, profile);
+            }
             if (!bfsk && Environment.GetEnvironmentVariable("ACOUSTICLINK_ADVANCED_SYNC") == "1")
                 type.GetField("FdmCriterion")!.SetValue(session, FdmSynchronizationCriterion.Advanced);
             type.GetField("Diagnostics")!.SetValue(session, new ReceiverSessionDiagnostics(bfsk ? "BFSK" : "FDM", "Audio digital sintético temporizado", true, bfsk, acousticSource: false));
@@ -58,6 +79,8 @@ var thread = new Thread(() =>
             long Counter(string field) => (long)type.GetField(field)!.GetValue(session)!;
             var clock = Stopwatch.StartNew();
             int blocks = 0;
+            int adaptiveReceipts = 0;
+            IContinuousTextReceiver? observedReceiver = null;
             for (int at = 0; at < audio.Length;)
             {
                 if (burst && at == 48000) Thread.Sleep(95); // Pausa de callbacks, seguida por cinco paquetes de 960 muestras.
@@ -73,6 +96,19 @@ var thread = new Thread(() =>
                 }
                 at += block.Length;
                 blocks++;
+                if (adaptive && observedReceiver is null &&
+                    type.GetField("Receiver")!.GetValue(session) is IContinuousTextReceiver active)
+                {
+                    observedReceiver = active;
+                    active.Received += reception =>
+                    {
+                        if (reception.Result.ChannelA.Block?.Symbols.All(s =>
+                            s.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull) == true &&
+                            (bfsk || reception.Result.ChannelB.Block?.Symbols.All(s =>
+                                s.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull) == true))
+                            Interlocked.Increment(ref adaptiveReceipts);
+                    };
+                }
                 if (refreshUi && blocks % Math.Max(1, 100 / cadenceMs) == 0) Call("RefreshCapture");
                 int wait = (int)Math.Max(0, at * 1000L / 48000 - clock.ElapsedMilliseconds);
                 if (wait > 0) Thread.Sleep(wait);
@@ -86,6 +122,8 @@ var thread = new Thread(() =>
             if (!drained || Counter("RejectedBlocks") != 0) throw new InvalidOperationException($"{name}: muestras pendientes o rechazadas");
             long receipts = ((IContinuousTextReceiver?)type.GetField("Receiver")!.GetValue(session))?.ReceptionCount ?? 0;
             if (receipts != expectedReceipts) throw new InvalidOperationException($"{name}: recepciones {receipts}, esperadas {expectedReceipts}");
+            if (adaptive && adaptiveReceipts != expectedReceipts)
+                throw new InvalidOperationException($"{name}: {adaptiveReceipts} tramas con evidencia adaptativa completa de {expectedReceipts}");
             int validated = ((ReceiverSessionDiagnostics)type.GetField("Diagnostics")!.GetValue(session)!).Snapshot().ValidMessages;
             if (validated != expectedReceipts * (bfsk ? 1 : 2))
                 throw new InvalidOperationException($"{name}: {validated} canales válidos, se esperaban {expectedReceipts * (bfsk ? 1 : 2)}");

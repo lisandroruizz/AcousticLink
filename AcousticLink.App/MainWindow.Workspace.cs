@@ -54,6 +54,10 @@ public partial class MainWindow
     private bool receiverNarrow;
     private bool receiverAutoHidden;
     private bool receiverAutoSizing;
+    private const double WorkspaceSplitterWidth = 6;
+    private double ReceiverInspectorMaximum(double workspaceWidth) =>
+        Math.Clamp(workspaceWidth - ReceiverMainColumn.MinWidth - WorkspaceSplitterWidth, 240, 480);
+
     private void ReceiverWorkspace_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         bool narrow = e.NewSize.Width < 900;
@@ -77,6 +81,8 @@ public partial class MainWindow
             receiverAutoHidden = false;
         }
         receiverNarrow = narrow;
+        if (IsInitialized && ReceiverInspectorToggle.IsChecked == true)
+            ReceiverInspectorColumn.MaxWidth = ReceiverInspectorMaximum(e.NewSize.Width);
     }
     private void WorkspacePanel_Click(object sender, RoutedEventArgs e)
     {
@@ -88,13 +94,13 @@ public partial class MainWindow
         var panel = reception ? ReceiverInspector : AnalysisSettings;
         var splitter = reception ? ReceiverInspectorSplitter : AnalysisSettingsSplitter;
         column.MinWidth = open ? reception ? 240 : 220 : 0;
-        column.MaxWidth = open ? reception ? 480 : 380 : double.PositiveInfinity;
+        column.MaxWidth = open ? reception ? ReceiverInspectorMaximum(ReceiverWorkspace.ActualWidth) : 380 : double.PositiveInfinity;
         if (!open && column.ActualWidth > 0)
         {
             if (reception) receiverInspectorWidth = column.ActualWidth; else analysisSettingsWidth = column.ActualWidth;
         }
         column.Width = new GridLength(open ? reception ? receiverInspectorWidth : analysisSettingsWidth : 0);
-        divider.Width = new GridLength(open ? 6 : 0);
+        divider.Width = new GridLength(open ? WorkspaceSplitterWidth : 0);
         panel.Visibility = splitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         if (open) AcousticLink.App.Visualization.WorkspaceMotion.Reveal(panel);
     }

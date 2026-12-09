@@ -79,7 +79,7 @@ public sealed class ReceiverInterpretationView : UserControl
         navigation.Children.Add(firstUnknown); navigation.Children.Add(nextUnknown); navigation.Children.Add(problem);
         navigationStatus.Margin = new Thickness(8, 8, 0, 0); navigation.Children.Add(navigationStatus);
         Grid.SetColumnSpan(navigation, 3); root.Children.Add(navigation);
-        var left = Zone("1 · Muestras reales", 0);
+        var left = Zone("1 · Muestras del audio", 0);
         context.FontSize = 12; window.FontSize = 12; scope.FontSize = 12;
         context.Margin = sync.Margin = window.Margin = scope.Margin = new Thickness(0, 1, 0, 1);
         Add(left, context); Add(left, sync); Add(left, localSymbols); Add(left, window); Add(left, scope); Add(left, waveform, true);
@@ -273,16 +273,29 @@ public sealed class ReceiverInterpretationView : UserControl
                     ? $"Bit candidato {candidate} · {CarrierEnergyMap.Frequencies[(b ? 2 : 0) + candidate]:0} Hz"
                     : "Sin candidato dominante";
                 if (evidence.EnergyAccepted is not null)
-                    winner.Text += $"\nContraste normalizado {evidence.Contrast?.ToString("+0.000;-0.000;0.000") ?? "no disponible"}";
+                    winner.Text += $"\nContraste normalizado{(d.Adaptive is not null ? " activo" : "")} " +
+                        (evidence.Contrast?.ToString("+0.000;-0.000;0.000") ?? "no disponible");
                 ratio.Text = $"Razón de predominancia {evidence.Dominance?.ToString("G6") ?? "no definida"}";
                 var diag = d.FdmDiagnostics;
                 string State(bool? accepted) => accepted.HasValue ? accepted.Value ? "SÍ" : "NO" : "No evaluado";
                 criteria.Text = $"Energía suficiente: {State(evidence.EnergyAccepted)}";
-                if (diag is not null)
+                if (d.Adaptive is { } adaptive)
+                {
+                    string detector = adaptive.AppliedMode == DetectionMode.AdaptiveFull ? "Adaptativo completo" : "Adaptativo de ruido";
+                    criteria.Text = $"{detector} · presencia {State(evidence.EnergyAccepted)}" +
+                        $"\nUmbrales por portadora · E0 {adaptive.Threshold0:G4} · E1 {adaptive.Threshold1:G4}" +
+                        $"\nPiso de ruido estimado · E0 {adaptive.Noise0:G4} · E1 {adaptive.Noise1:G4}" +
+                        $"\nDecisión fija {adaptive.FixedBit?.ToString() ?? "?"}";
+                    ratio.Text += $"\nEnergías ajustadas · E0 {adaptive.Adjusted.Energy0:G4} · E1 {adaptive.Adjusted.Energy1:G4}" +
+                        $"\nContraste Goertzel original {adaptive.Original.Contrast?.ToString("+0.000;-0.000;0.000") ?? "no disponible"}";
+                }
+                else if (diag is not null)
+                {
                     criteria.Text += $"\nSeparación suficiente: {State(diag.RatioAccepted)} · duración: {State(diag.DurationAccepted)}";
-                if (diag is not null) ratio.Text += $"\nUmbrales reales: duración ≥ {diag.MinimumDurationSeconds:G6} s\nEnergía ≥ {diag.MinimumToneEnergy:G6} · relación ≥ {diag.MinimumEnergyRatio:G6}";
+                    ratio.Text += $"\nUmbrales reales: duración ≥ {diag.MinimumDurationSeconds:G6} s\nEnergía ≥ {diag.MinimumToneEnergy:G6} · relación ≥ {diag.MinimumEnergyRatio:G6}";
+                }
                 decision.Text = d.Bit?.ToString() ?? "?"; decision.Foreground = d.Bit.HasValue ? (b ? Brushes.SandyBrown : Brushes.LightSkyBlue) : Brushes.Khaki;
-                reason.Text = Selection is null ? "Exploración acústica; no es un bit de trama. " + d.Reason : d.Reason;
+                reason.Text = Selection is null ? "Exploración con detector fijo. " + d.Reason : d.Reason;
             }
             wordBits.Children.Clear(); words.SelectedItem = words.Items.Cast<WordChoice>().FirstOrDefault(w => w.Trace.WordIndex == Selection?.Word?.WordIndex);
             position.Text = Selection is null ? "Sin símbolo sincronizado seleccionado" : $"Símbolo {Selection.Trace!.Number} → {Selection.Trace.Section}\n{(Selection.BlockBitIndex is int index ? $"Posición {index + 1} del bloque recibido (antes de Hamming)" : "Cabecera: fuera de Hamming y del bloque de mensaje")}";
@@ -372,20 +385,27 @@ internal sealed class DetectorEnergyView : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         if (detection is not {} d) return;
-        void Text(string text, double y) => dc.DrawText(new FormattedText(text, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Brushes.LightGray, VisualTreeHelper.GetDpi(this).PixelsPerDip), new Point(0, y));
+        void Text(string text, double y) => dc.DrawText(new FormattedText(text, System.Globalization.CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Brushes.LightGray, VisualTreeHelper.GetDpi(this).PixelsPerDip)
+        { MaxTextWidth = Math.Max(1, ActualWidth), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis }, new Point(0, y));
         if (d.Window is not null && d.Evidence.EnergyAccepted is null) { Text("Fragmento corto: energías no calculadas", 10); return; }
-        double min = d.FdmDiagnostics?.MinimumToneEnergy ?? 0, max = Math.Max(min, Math.Max(d.Energy0, d.Energy1)) * 1.1;
+        double fixedThreshold = d.FdmDiagnostics?.MinimumToneEnergy ?? 0;
+        double threshold0 = d.Adaptive?.Threshold0 ?? fixedThreshold;
+        double threshold1 = d.Adaptive?.Threshold1 ?? fixedThreshold;
+        double max = Math.Max(Math.Max(threshold0, threshold1), Math.Max(d.Energy0, d.Energy1)) * 1.1;
         if (max == 0) max = 1;
         for (int i = 0; i < 2; i++)
         {
             double energy = i == 0 ? d.Energy0 : d.Energy1, y = i * Math.Max(42, (ActualHeight - 25) / 2);
+            double threshold = i == 0 ? threshold0 : threshold1;
             Text($"{CarrierEnergyMap.Frequencies[(b ? 2 : 0) + i]:0} Hz → {i} · E={energy:G6}", y);
             double width = Math.Max(1, ActualWidth - 8);
             dc.DrawRectangle(Brushes.DarkSlateGray, null, new Rect(0, y + 23, width, 15));
             dc.DrawRectangle(b ? Brushes.SandyBrown : Brushes.LightSkyBlue, null, new Rect(0, y + 23, energy / max * width, 15));
-            if (min > 0) dc.DrawLine(new Pen(Brushes.Khaki, 2), new(min / max * width, y + 20), new(min / max * width, y + 41));
+            if (threshold > 0)
+                dc.DrawLine(new Pen(Brushes.Khaki, 2), new(threshold / max * width, y + 20), new(threshold / max * width, y + 41));
         }
-        Text($"Escala lineal 0–{max:G3}" + (min > 0 ? " · marca amarilla: E mínima" : ""), ActualHeight - 17);
+        Text($"Energía Goertzel original · 0–{max:G3}" + (threshold0 > 0 || threshold1 > 0 ? " · amarillo: umbral" : ""), ActualHeight - 17);
     }
 }
 internal sealed class DetectionWindowView : FrameworkElement

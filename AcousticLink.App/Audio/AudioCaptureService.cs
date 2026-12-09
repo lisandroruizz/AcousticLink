@@ -9,6 +9,7 @@ public sealed class AudioCaptureService : IAsyncDisposable
     private Task session = Task.CompletedTask;
     private CapturedAudio? recording;
     private string format = "Sin captura";
+    private string? deviceId;
     private string? error;
     private volatile bool running;
     private bool disposed;
@@ -23,6 +24,7 @@ public sealed class AudioCaptureService : IAsyncDisposable
     public bool IsRecording => running;
     public CapturedAudio? Recording => Volatile.Read(ref recording);
     public string FormatDescription => Volatile.Read(ref format);
+    public string? DeviceId => Volatile.Read(ref deviceId);
     public string? Error => Volatile.Read(ref error);
 
     public async Task StartAsync(int maximumDurationSeconds = CapturedAudio.DefaultMaximumSeconds,
@@ -49,6 +51,7 @@ public sealed class AudioCaptureService : IAsyncDisposable
             Interlocked.Exchange(ref receivedSamples, 0); Interlocked.Exchange(ref lastBufferTimestamp, 0);
             Interlocked.Exchange(ref emptyBuffers, 0);
             Volatile.Write(ref actualSampleRate, 0);
+            Volatile.Write(ref deviceId, null);
             if (!maximumDurationSeconds.HasValue) Volatile.Write(ref recording, null);
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             session = Task.Run(() => CaptureAsync(ready, stop.Token, maximumDurationSeconds, publish));
@@ -135,9 +138,10 @@ public sealed class AudioCaptureService : IAsyncDisposable
             }
             catch (Exception ex) { finished.TrySetException(ex); }
         };
+        format = $"Entrada: {waveFormat.SampleRate} Hz, {waveFormat.Channels} canal(es), {waveFormat.Encoding}, {waveFormat.BitsPerSample} bits. Datos/WAV: float32 mono a {waveFormat.SampleRate} Hz.";
+        Volatile.Write(ref deviceId, recorder.DeviceId);
         recorder.StartRecording();
         Volatile.Write(ref recording, captured);
-        format = $"Entrada: {waveFormat.SampleRate} Hz, {waveFormat.Channels} canal(es), {waveFormat.Encoding}, {waveFormat.BitsPerSample} bits. Datos/WAV: float32 mono a {waveFormat.SampleRate} Hz.";
         running = true;
         ready.TrySetResult();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);

@@ -336,7 +336,11 @@
   <Button x:Name="StartCaptureButton" Content="● Capturar" Padding="12,6" Margin="0,0,4,0" Click="StartCapture_Click"/>
   <Button x:Name="StopCaptureButton" Style="{StaticResource Danger}" Content="■ Detener" IsEnabled="False" Padding="12,6" Margin="0,0,8,0" Click="StopCapture_Click"/>
    </StackPanel></StackPanel>
-    <TextBlock x:Name="ContinuousOperationalText" Text="Micrófono apagado · escucha detenida" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource MutedBrush}" ToolTip="Estado de la sesión actual. La preferencia de inicio automático se configura por separado."/>
+   <StackPanel VerticalAlignment="Center">
+    <TextBlock x:Name="ContinuousOperationalText" Text="Micrófono apagado · escucha detenida" TextTrimming="CharacterEllipsis" Foreground="{StaticResource MutedBrush}" ToolTip="Estado de la sesión actual. La preferencia de inicio automático se configura por separado."/>
+    <TextBlock x:Name="ReceiverDetectionStatus" Text="Detector fijo" Style="{StaticResource Caption}" FontSize="11" MaxWidth="320"
+               HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+   </StackPanel>
   </WrapPanel>
   <Separator Margin="0,4" Background="{StaticResource LineBrush}"/>
   <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><StackPanel Orientation="Horizontal">
@@ -349,7 +353,7 @@
   </StackPanel></ScrollViewer></StackPanel></Border>
  </StackPanel>
  <Grid Grid.Row="1">
-  <Grid.ColumnDefinitions><ColumnDefinition MinWidth="320"/><ColumnDefinition Width="6" x:Name="ReceiverDividerColumn"/><ColumnDefinition x:Name="ReceiverInspectorColumn" Width="320" MinWidth="240" MaxWidth="480"/></Grid.ColumnDefinitions>
+  <Grid.ColumnDefinitions><ColumnDefinition x:Name="ReceiverMainColumn" MinWidth="320"/><ColumnDefinition Width="6" x:Name="ReceiverDividerColumn"/><ColumnDefinition x:Name="ReceiverInspectorColumn" Width="320" MinWidth="240" MaxWidth="480"/></Grid.ColumnDefinitions>
   <TabControl x:Name="ReceiverTools" SelectedIndex="2" ItemContainerStyle="{StaticResource SignalStudioToolTab}" Background="Transparent" BorderThickness="0" SelectionChanged="InternalTool_Changed">
    <TabItem Header="Mensajes"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,6,8,0"><Button Content="Abrir señal y detección" Click="OpenReceptionSignal_Click" HorizontalAlignment="Left" Margin="0,0,0,12"/><Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <StackPanel x:Name="ReceptionChannelAPanel"><TextBlock Text="CANAL A" Foreground="{StaticResource ChannelABrush}" FontWeight="SemiBold"/><visual:ReceptionView x:Name="ReceptionAView"/></StackPanel>
@@ -372,7 +376,7 @@
   </TabControl>
   <GridSplitter x:Name="ReceiverInspectorSplitter" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{StaticResource LineBrush}" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="True" Focusable="True"/>
   <Border x:Name="ReceiverInspector" Grid.Column="2" Background="#101A27" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0" Padding="10,4"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-   <StackPanel Margin="2,2,2,8"><TextBlock Text="INSPECTOR DE RECEPCIÓN" Style="{StaticResource SignalStudioHeading}"/><TextBlock Text="Resultado reconstruido y validación del canal seleccionado" Style="{StaticResource Caption}" FontSize="11"/><TextBlock Text="{Binding Text, ElementName=ReceivedFdmText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0" ToolTip="{Binding Text, ElementName=ReceivedFdmText}"/></StackPanel>
+   <StackPanel Margin="2,2,2,8"><TextBlock Text="INSPECTOR DE RECEPCIÓN" Style="{StaticResource SignalStudioHeading}"/><TextBlock Text="{Binding Text, ElementName=ReceivedFdmText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0" ToolTip="{Binding Text, ElementName=ReceivedFdmText}"/></StackPanel>
    <TabControl x:Name="ReceiverInspectorTabs" Grid.Row="1" SelectedIndex="1" ItemContainerStyle="{StaticResource SignalStudioToolTab}" Background="Transparent" BorderThickness="0" SelectionChanged="InternalTool_Changed">
    <TabItem Header="Opciones"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
     <CheckBox x:Name="AutoListenCheckBox" Content="Activar escucha continua al iniciar AcousticLink" Click="AutoListen_Click" Margin="0,4,0,8"/>
@@ -388,6 +392,16 @@
       <ComboBoxItem Content="Blando · experimental"/>
       <ComboBoxItem Content="Avanzado por correlación"/>
     </ComboBox>
+    <TextBlock Text="Detector" Margin="0,8,0,2"/>
+    <ComboBox x:Name="ReceiverDetectionMode" SelectedIndex="0" Style="{StaticResource InspectorSelector}" AutomationProperties.Name="Modo de detección" SelectionChanged="ReceiverDetectionMode_Changed">
+      <ComboBoxItem Content="Fijo"/>
+      <ComboBoxItem Content="Adaptativo de ruido"/>
+      <ComboBoxItem Content="Adaptativo completo"/>
+    </ComboBox>
+    <CheckBox x:Name="ReceiverWavCalibrationConfirmed" Visibility="Collapsed" Margin="0,5,0,0"
+              Content="Este WAV comparte las condiciones del perfil" ToolTip="Confirmá la procedencia del archivo, el dispositivo y la ganancia usada."
+              Checked="ReceiverWavCalibration_Changed" Unchecked="ReceiverWavCalibration_Changed"/>
+    <TextBlock x:Name="ReceiverDetectionDetail" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,6"/>
      <ui:ToggleSwitch x:Name="DecodeDuringCaptureCheckBox" Content="Decodificar durante la captura" IsChecked="False" ToolTip="Busca una transmisión en la modalidad seleccionada y procesa símbolos completos usando solo las muestras ya capturadas. Las opciones quedan fijadas al iniciar."/>
     <ui:ToggleSwitch x:Name="UseHammingReceiveCheckBox" ToolTip="Debe coincidir con el modo elegido en el emisor. Hamming no protege la cabecera." Content="Usar Hamming (7,4)" IsChecked="False"/>
     <ui:ToggleSwitch x:Name="RecoverReceiveErasuresCheckBox" ToolTip="Intenta reconstruir uno o dos símbolos ? por palabra usando solo la redundancia Hamming; el CRC verifica el bloque final." Content="Recuperar borrados (?)" IsChecked="False" IsEnabled="False" Margin="0,6"/>
@@ -514,7 +528,7 @@
           <Grid.ColumnDefinitions><ColumnDefinition Width="340"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <Border x:Name="CalibrationQuickActions" Grid.ColumnSpan="2" Visibility="Collapsed" Style="{StaticResource SignalStudioCommandSurface}" Padding="8,5" Margin="4,0,4,4"><WrapPanel VerticalAlignment="Center">
             <TextBlock Text="RECEPTOR · " FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
-            <ComboBox Width="80" SelectedIndex="{Binding SelectedIndex, ElementName=CalibrationNoiseDuration, Mode=TwoWay}" Margin="0,0,6,0"><ComboBoxItem Content="5 s"/><ComboBoxItem Content="10 s"/><ComboBoxItem Content="20 s"/></ComboBox>
+            <ComboBox Width="80" SelectedIndex="{Binding SelectedIndex, ElementName=CalibrationNoiseDuration, Mode=TwoWay}" Margin="0,0,6,0"><ComboBoxItem Content="5 s"/><ComboBoxItem Content="3 s"/><ComboBoxItem Content="10 s"/><ComboBoxItem Content="20 s"/></ComboBox>
             <Button Content="1 · Referencia" Click="CalibrationNoise_Click" IsEnabled="{Binding IsEnabled, ElementName=CalibrationNoiseButton}" Style="{StaticResource Primary}" Padding="9,5" Margin="0,0,6,0"/>
             <Button Content="2 · Prueba (tras referencia)" Click="CalibrationCapture_Click" IsEnabled="{Binding IsEnabled, ElementName=CalibrationCaptureButton}" Style="{StaticResource Primary}" Padding="9,5"/>
           </WrapPanel></Border>
@@ -526,13 +540,14 @@
               <TextBlock Text="En el receptor: parlante del emisor frente al micrófono. Mantené distancia, volumen y ganancia; evitá loopback." Style="{StaticResource Caption}" Margin="0,0,0,6"/>
               <TextBlock Text="Modalidad"/><ComboBox x:Name="CalibrationModeCombo" SelectedIndex="0" SelectionChanged="CalibrationMode_Changed" Margin="0,4,0,8"><ComboBoxItem Content="BFSK · canal A"/><ComboBoxItem Content="FDM · canales A y B"/></ComboBox>
               <TextBlock x:Name="CalibrationFrequenciesText" Style="{StaticResource Caption}" Text="Canal A: 1200 y 1900 Hz · salida digital 48 kHz" Margin="0,0,0,8"/>
-              <TextBlock Text="Micrófono y condiciones declaradas"/><TextBox x:Name="CalibrationDeviceText" TextChanged="CalibrationDevice_Changed" Margin="0,4,0,0" ToolTip="Nombre del micrófono de Windows, posición y ganancia. La aplicación no verifica la identidad del dispositivo."/>
-              <TextBlock Text="Entrada predeterminada de Windows · identificación manual" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
+              <TextBlock Text="Micrófono y condiciones declaradas"/><TextBox x:Name="CalibrationDeviceText" TextChanged="CalibrationDevice_Changed" Margin="0,4,0,0" ToolTip="Anotá posición, volumen y demás condiciones. Windows identifica el micrófono de la captura."/>
+              <TextBlock Text="Entrada predeterminada de Windows. Anotá las condiciones del ensayo." Style="{StaticResource Caption}" Margin="0,4,0,0"/>
             </StackPanel></Border>
             <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,10"><StackPanel>
               <TextBlock Text="02  REFERENCIA DE RUIDO" FontWeight="SemiBold" Margin="0,0,0,6"/>
               <TextBlock Text="Sin emisión intencional en el receptor." Style="{StaticResource Caption}" Margin="0,0,0,6"/>
-              <StackPanel Orientation="Horizontal"><ComboBox x:Name="CalibrationNoiseDuration" SelectedIndex="0" Width="90" Margin="0,0,8,0"><ComboBoxItem Content="5 s" Tag="5"/><ComboBoxItem Content="10 s" Tag="10"/><ComboBoxItem Content="20 s" Tag="20"/></ComboBox><Button x:Name="CalibrationNoiseButton" Content="Capturar referencia" Click="CalibrationNoise_Click" Style="{StaticResource Primary}"/></StackPanel>
+              <WrapPanel><ComboBox x:Name="CalibrationNoiseDuration" SelectedIndex="0" Width="90" Margin="0,0,8,0"><ComboBoxItem Content="5 s" Tag="5"/><ComboBoxItem Content="3 s" Tag="3"/><ComboBoxItem Content="10 s" Tag="10"/><ComboBoxItem Content="20 s" Tag="20"/></ComboBox><Button x:Name="CalibrationNoiseButton" Content="Capturar referencia" Click="CalibrationNoise_Click" Style="{StaticResource Primary}"/></WrapPanel>
+              <Button x:Name="CalibrationNoiseWavButton" Content="Importar WAV de ruido…" Click="CalibrationNoiseWav_Click" Margin="0,6,0,0"/>
               <TextBlock x:Name="CalibrationNoiseStepText" Text="Pendiente · comenzá aquí" Foreground="{StaticResource WarningBrush}" Margin="0,7,0,0"/>
             </StackPanel></Border>
             <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,10"><StackPanel>
@@ -552,12 +567,21 @@
               <WrapPanel><TextBlock x:Name="CalibrationDeviceState" Text="Dispositivo: inactivo" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,12,0"/><Button x:Name="CalibrationCancelButton" Content="Detener / cancelar" Click="CalibrationCancel_Click" IsEnabled="False" Style="{StaticResource Danger}" Padding="9,5" MinHeight="30"/></WrapPanel>
             </StackPanel></Border>
             <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
-              <Border Background="{StaticResource ResultSurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="10,9" Margin="0,0,0,8"><StackPanel><TextBlock Text="REFERENCIA · MICRÓFONO" FontWeight="SemiBold" Foreground="{StaticResource ChannelABrush}"/><TextBlock x:Name="CalibrationNoiseSummary" Text="Pendiente" FontSize="20" Foreground="{StaticResource WarningBrush}" Margin="0,5,0,0"/><TextBlock x:Name="CalibrationNoiseMetrics" Text="Sin medición" Style="{StaticResource Caption}" Margin="0,5,0,0"/></StackPanel></Border>
+              <Border Background="{StaticResource ResultSurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="10,9" Margin="0,0,0,8"><StackPanel><TextBlock x:Name="CalibrationNoiseHeading" Text="REFERENCIA DE RUIDO" FontWeight="SemiBold" Foreground="{StaticResource ChannelABrush}"/><TextBlock x:Name="CalibrationNoiseSummary" Text="Pendiente" FontSize="20" Foreground="{StaticResource WarningBrush}" Margin="0,5,0,0"/><TextBlock x:Name="CalibrationNoiseMetrics" Text="Sin medición" Style="{StaticResource Caption}" Margin="0,5,0,0"/></StackPanel></Border>
               <Border Grid.Column="2" Background="{StaticResource ResultSurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="10,9" Margin="0,0,0,8"><StackPanel><TextBlock x:Name="CalibrationSignalHeading" Text="PRUEBA · PENDIENTE" FontWeight="SemiBold" Foreground="{StaticResource ChannelBBrush}"/><TextBlock x:Name="CalibrationSignalSummary" Text="Pendiente" FontSize="20" Margin="0,5,0,0"/><TextBlock x:Name="CalibrationSignalMetrics" Text="Sin medición" Style="{StaticResource Caption}" Margin="0,5,0,0"/></StackPanel></Border>
             </Grid>
+            <Border Background="{StaticResource ResultSurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="12,10" Margin="0,0,0,8"><StackPanel>
+              <TextBlock Text="PERFIL PARA EL RECEPTOR" Style="{StaticResource SignalStudioHeading}"/>
+              <TextBlock x:Name="CalibrationProfileText" Text="Medí el ruido para preparar un perfil." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,6"/>
+              <WrapPanel>
+                <Button x:Name="CalibrationApplyNoiseButton" Content="Aplicar ruido" Click="CalibrationApplyNoise_Click" IsEnabled="False" Margin="0,0,6,4"/>
+                <Button x:Name="CalibrationApplyFullButton" Content="Aplicar completo" Click="CalibrationApplyFull_Click" IsEnabled="False" Margin="0,0,6,4"/>
+              </WrapPanel>
+              <Expander x:Name="CalibrationProfileDetail" Header="Estadísticas por portadora" Visibility="Collapsed" Margin="0,4,0,0"><StackPanel x:Name="CalibrationProfileRows" Margin="8,6,0,0"/></Expander>
+            </StackPanel></Border>
             <Border Background="{StaticResource ResultSurfaceBrush}" Padding="12,10" Margin="0,0,0,8"><StackPanel>
-              <TextBlock Text="ENERGÍA POR FRECUENCIA" FontWeight="SemiBold" Margin="0,0,0,5"/>
-              <TextBlock Text="Barras: ruido azul / prueba naranja · −60 a 0 dB relativos al máximo de prueba. Números: dB referidos a potencia digital 1; no son dB SPL." Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+              <TextBlock Text="ENERGÍA MEDIA POR FRECUENCIA" FontWeight="SemiBold" Margin="0,0,0,5"/>
+              <TextBlock Text="Ruido azul y prueba naranja. Barras relativas al máximo de prueba. Valores en dB referidos a potencia digital 1." Style="{StaticResource Caption}" Margin="0,0,0,8"/>
               <TextBlock x:Name="CalibrationToneEmptyText" Text="Sin prueba medida. Prepará el entorno, capturá ruido de referencia y después la señal conocida." Style="{StaticResource Caption}" Margin="0,8,0,16"/>
               <StackPanel x:Name="CalibrationToneRows"/>
             </StackPanel></Border>

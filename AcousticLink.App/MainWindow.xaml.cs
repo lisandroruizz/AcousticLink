@@ -34,7 +34,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private CancellationTokenSource? textReceiveCancellation;
     private CancellationTokenSource? experimentCancellation;
     private FdmExperimentResult? lastExperiment;
-    private readonly BfskToneDetector toneDetector = new();
 
     public MainWindow()
     {
@@ -401,7 +400,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (closing) return; // No publicar una sesión nueva si el cierre comenzó durante la inicialización.
             if (capture.Recording is { } started)
             {
-                audioSelection.SelectMicrophone(started, capture.FormatDescription);
+                audioSelection.SelectMicrophone(started, capture.FormatDescription, capture.DeviceId);
                 InvalidateAudioAnalysis();
                 ExperimentProfileComboBox.SelectedIndex = 0;
                 StartManualDiagnostics(started, decodeDuringCapture);
@@ -436,6 +435,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         continuousHistorySelected = false;
         ContinuousHistoryComboBox.SelectedIndex = -1;
         StopLiveReception();
+        if (ReceiverWavCalibrationConfirmed is not null) ReceiverWavCalibrationConfirmed.IsChecked = false;
         manualDiagnostics = null; manualDiagnosticsAudio = null;
         ShowReceiverDiagnostics(null);
         presentedReception = null; presentedReceptionSource = null; presentedReceptionSamples = 0;
@@ -503,6 +503,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         DecodeDuringCaptureCheckBox.IsEnabled = !capture.IsRecording && !captureBusy;
         ReceiverModeComboBox.IsEnabled = !capture.IsRecording && !captureBusy && !analyzing && continuousListening is null;
         FdmReceiveCriterion.IsEnabled = ReceiverModeComboBox.IsEnabled && !IsBfskReceive;
+        RefreshDetectorControls();
         CaptureProgressBar.Value = recording is null ? 0 : Math.Min(1, recording.GetMetrics().DurationSeconds / recording.MaximumDurationSeconds);
         if (capture.IsRecording && !captureBusy && ReferenceEquals(recording, capture.Recording) && recording is not null)
             UpdateLiveWaveform(recording);
@@ -680,10 +681,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         AnalysisResultText.Text = "Analizando...";
         try
         {
+            var detector = new BfskToneDetector(settings: SelectedRecordingDetection(audioSelection.Current));
             var result = await Task.Run(() =>
             {
                 float[] samples = recording.GetSamples();
-                return toneDetector.Analyze(samples.AsSpan((int)startSample, length), recording.SampleRate);
+                return detector.Analyze(samples.AsSpan((int)startSample, length), recording.SampleRate);
             });
             if (!closing)
                 AnalysisResultText.Text = $"{recording.SampleRate} Hz · energía 1200 Hz: {result.Energy0:G6} · energía 1900 Hz: {result.Energy1:G6}\n" +
@@ -717,7 +719,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         SequenceDiagnosticsText.Clear();
         try
         {
-            var result = await Task.Run(() => new BfskSequenceDecoder(toneDetector)
+            var detector = new BfskToneDetector(settings: SelectedRecordingDetection(audioSelection.Current));
+            var result = await Task.Run(() => new BfskSequenceDecoder(detector)
                 .Decode(recording.GetSamples(), recording.SampleRate, start, count));
             if (closing) return;
             DecodedSequenceText.Text = $"{result.Bits}\nConcluyentes: {result.ConclusiveCount} · no concluyentes: {result.InconclusiveCount}\n" +
@@ -753,7 +756,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         CancellationToken token = windowLifetime.Token;
         try
         {
-            var result = await Task.Run(() => new BfskFrameSynchronizer(toneDetector)
+            var detector = new BfskToneDetector(settings: SelectedRecordingDetection(audioSelection.Current));
+            var result = await Task.Run(() => new BfskFrameSynchronizer(detector)
                 .Find(recording.GetSamples(), recording.SampleRate, count, token), token);
             if (closing) return;
             SynchronizationText.Text = result.Found
@@ -790,7 +794,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         FdmDetectionText.Text = "Analizando FDM...";
         try
         {
-            var result = await Task.Run(() => new FdmToneDetector().Analyze(
+            var detector = new FdmToneDetector(settings: SelectedRecordingDetection(audioSelection.Current));
+            var result = await Task.Run(() => detector.Analyze(
                 recording.GetSamples().AsSpan((int)startSample, length), recording.SampleRate));
             if (closing) return;
             static string Describe(BfskDetectionResult channel) => channel.Bit is int bit
@@ -820,9 +825,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             bool frames = FdmDecodeFramesCheckBox.IsChecked == true;
+            var detector = new FdmToneDetector(settings: SelectedRecordingDetection(audioSelection.Current));
             var result = await Task.Run(() =>
             {
-                var decoder = new FdmSequenceDecoder();
+                var decoder = new FdmSequenceDecoder(detector);
                 float[] samples = recording.GetSamples();
                 return frames ? decoder.DecodeFrameSymbols(samples, recording.SampleRate, start, count)
                     : decoder.Decode(samples, recording.SampleRate, start, count);
@@ -866,7 +872,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             var criterion = SelectedFdmCriterion;
-            var result = await Task.Run(() => new FdmFrameSynchronizer(criterion)
+            var detector = new FdmToneDetector(settings: SelectedRecordingDetection(audioSelection.Current));
+            var result = await Task.Run(() => new FdmFrameSynchronizer(criterion, detector)
                 .Find(recording.GetSamples(), recording.SampleRate, count, cancellation.Token), cancellation.Token);
             if (closing) return;
             string Describe(string name, FdmSynchronizedChannel? channel)
@@ -907,6 +914,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (recording is null || capture.IsRecording || captureBusy || analyzing) return;
         StopLiveReception();
         var diagnostics = StartHistoricalDiagnostics(recording);
+        var settings = SelectedRecordingDetection(audioSelection.Current);
+        historicalDetection = settings;
+        diagnostics.Note("Detector de sesión", settings.Status(recording.SampleRate, false));
         analyzing = true;
         RefreshCapture();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token);
@@ -924,7 +934,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             var criterion = SelectedFdmCriterion;
-            var result = await Task.Run(() => new FdmTextReceiver(new FdmFrameSynchronizer(criterion))
+            var detector = new FdmToneDetector(settings: settings);
+            var result = await Task.Run(() => new FdmTextReceiver(new FdmFrameSynchronizer(criterion, detector))
                 .Receive(recording.GetSamples(), recording.SampleRate, cancellation.Token, useHamming, recoverErasures), cancellation.Token);
             if (closing) return;
             ShowFdmReception(result, recording);
@@ -934,6 +945,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { if (!closing) ReceivedFdmText.Text = $"No se pudo recibir: {ex.Message}"; diagnostics.Stop("Análisis posterior detenido por error: " + ex.Message); ShowReceiverDiagnostics(diagnostics); }
         finally
         {
+            historicalDetection = null;
             textReceiveCancellation = null;
             if (ReceivedChannelAText.Text == "Sin resultado · análisis en curso")
             {

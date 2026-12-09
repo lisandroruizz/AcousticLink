@@ -43,7 +43,7 @@ public partial class MainWindow
 
     private void CalibrationDevice_Changed(object sender, TextChangedEventArgs e)
     {
-        if (CalibrationNoiseText is not null && calibrationNoise is not null)
+        if (CalibrationNoiseText is not null && (calibrationNoise is not null || appliedCalibration is not null))
             InvalidateCalibration("Condiciones declaradas cambiadas; capture una nueva referencia.");
     }
 
@@ -52,7 +52,13 @@ public partial class MainWindow
         calibrationRevision++;
         calibrationCancellation?.Cancel();
         calibrationNoise = null;
+        calibrationNoiseProfile = null;
+        appliedCalibration = null;
+        ReceiverWavCalibrationConfirmed.IsChecked = false;
+        ShowCalibrationCandidate(null);
+        RefreshDetectorControls();
         CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = false;
+        CalibrationNoiseHeading.Text = "REFERENCIA DE RUIDO";
         CalibrationNoiseText.Text = CalibrationSignalText.Text = "No disponible";
         CalibrationNoiseSummary.Text = CalibrationSignalSummary.Text = "Pendiente";
         CalibrationNoiseSummary.Foreground = (Brush)FindResource("WarningBrush");
@@ -70,6 +76,8 @@ public partial class MainWindow
 
     private async void CalibrationNoise_Click(object sender, RoutedEventArgs e) => await CaptureCalibrationAsync(true);
     private async void CalibrationCapture_Click(object sender, RoutedEventArgs e) => await CaptureCalibrationAsync(false);
+    private async void CalibrationNoiseWav_Click(object sender, RoutedEventArgs e) => await ImportCalibrationAsync(true);
+    private async void CalibrationWav_Click(object sender, RoutedEventArgs e) => await ImportCalibrationAsync(false);
 
     private async Task CaptureCalibrationAsync(bool noiseStage)
     {
@@ -83,15 +91,30 @@ public partial class MainWindow
             CalibrationStateText.Text = "Capture primero una referencia de ruido con la misma modalidad y dispositivo.";
             return;
         }
+        if (!noiseStage && calibrationNoiseProfile?.Origin == CalibrationOrigin.Wav)
+        {
+            CalibrationStateText.Text = "Importá el WAV de tonos o medí nuevamente el ruido con el micrófono.";
+            return;
+        }
         int seconds = noiseStage ? int.Parse(((ComboBoxItem)CalibrationNoiseDuration.SelectedItem).Tag.ToString()!) : 10;
         int revision = ++calibrationRevision;
         var mode = SelectedCalibrationMode;
         string device = CalibrationDeviceText.Text.Trim();
         if (device.Length == 0) { CalibrationStateText.Text = "Identifique el dispositivo y las condiciones del ensayo."; return; }
         calibrationBusy = true;
-        if (noiseStage) { calibrationNoise = null; CalibrationNoiseText.Text = "Midiendo…"; CalibrationNoiseSummary.Text = "Capturando…"; CalibrationNoiseSummary.Foreground = (Brush)FindResource("ChannelABrush"); CalibrationNoiseMetrics.Text = $"Objetivo: {seconds} s de audio real"; CalibrationNoiseStepText.Text = "Captura en curso"; ClearCalibrationTest(); }
-        else ClearCalibrationTest();
-        CalibrationNoiseButton.IsEnabled = CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = CalibrationEmitButton.IsEnabled = false;
+        if (noiseStage)
+        {
+            calibrationNoise = null;
+            calibrationNoiseProfile = null;
+            CalibrationNoiseHeading.Text = "REFERENCIA · MICRÓFONO";
+            CalibrationNoiseText.Text = "Midiendo…";
+            CalibrationNoiseSummary.Text = "Capturando…";
+            CalibrationNoiseSummary.Foreground = (Brush)FindResource("ChannelABrush");
+            CalibrationNoiseMetrics.Text = $"Objetivo: {seconds} s de audio real";
+            CalibrationNoiseStepText.Text = "Captura en curso";
+        }
+        ClearCalibrationTest();
+        CalibrationNoiseButton.IsEnabled = CalibrationNoiseWavButton.IsEnabled = CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = CalibrationEmitButton.IsEnabled = false;
         CalibrationModeCombo.IsEnabled = CalibrationDeviceText.IsEnabled = false;
         CalibrationCancelButton.IsEnabled = true;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token);
@@ -118,31 +141,30 @@ public partial class MainWindow
             if (metrics.DurationSeconds < seconds * 0.8)
                 throw new InvalidOperationException($"Captura incompleta: {metrics.DurationSeconds:0.00} s reales de {seconds} s previstos.");
             float[] samples = recording.GetSamples();
+            string? identity = CaptureIdentity(calibrationCapture.DeviceId, calibrationCapture.FormatDescription);
             if (noiseStage)
             {
-                var result = await Task.Run(() => AcousticCalibration.MeasureNoise(samples, recording.SampleRate,
-                    mode, device + " · " + calibrationCapture.FormatDescription, "Micrófono", cancellation.Token), cancellation.Token);
+                var (result, profile) = await Task.Run(() => (
+                    AcousticCalibration.MeasureNoise(samples, recording.SampleRate, mode,
+                        device + " · " + calibrationCapture.FormatDescription, "Micrófono", cancellation.Token),
+                    AdaptiveCalibration.MeasureNoise(samples, recording.SampleRate, mode, CalibrationOrigin.Microphone, identity, cancellation.Token)), cancellation.Token);
                 if (revision != calibrationRevision || closing) return;
-                calibrationNoise = result;
-                CalibrationNoiseText.Text = DescribeLevel(result.Level) + $"\nOrigen: {result.Source}\n{result.DeviceDescription}\n" +
-                    string.Join("\n", AcousticCalibration.Frequencies(mode).Select((frequency, i) =>
-                        $"{frequency:0} Hz: {FormatPower(result.BandPowers[i])}"));
-                CalibrationNoiseSummary.Text = "Disponible";
-                CalibrationNoiseSummary.Foreground = (Brush)FindResource("SuccessBrush");
-                CalibrationNoiseMetrics.Text = ShortLevel(result.Level);
-                CalibrationNoiseStepText.Text = "Lista · seguí con la prueba en el receptor";
-                CalibrationStateText.Text = "Referencia obtenida. Inicie la captura en el receptor y emita la prueba desde el otro equipo.";
-                CalibrationStateText.Foreground = (Brush)FindResource("SuccessBrush");
+                ShowCalibrationNoise(result, profile);
             }
             else
             {
                 var reference = calibrationNoise!;
-                if (reference.DeviceDescription != device + " · " + calibrationCapture.FormatDescription)
-                    throw new InvalidOperationException("El formato o las condiciones declaradas difieren de la referencia; vuelva a medir el ruido.");
-                var result = await Task.Run(() => AcousticCalibration.Analyze(samples, recording.SampleRate, mode,
-                    reference, "Micrófono", cancellation.Token), cancellation.Token);
+                var noiseProfile = calibrationNoiseProfile;
+                if (reference.DeviceDescription != device + " · " + calibrationCapture.FormatDescription ||
+                    (noiseProfile is not null && (identity is null || noiseProfile.DeviceId != identity)))
+                    throw new InvalidOperationException("La identidad, el formato o las condiciones difieren de la referencia. Volvé a medir el ruido.");
+                var (result, profile) = await Task.Run(() => (
+                    AcousticCalibration.Analyze(samples, recording.SampleRate, mode, reference, "Micrófono", cancellation.Token),
+                    noiseProfile is null ? null : AdaptiveCalibration.MeasureTones(noiseProfile, samples, recording.SampleRate, cancellation.Token)), cancellation.Token);
                 if (revision != calibrationRevision || closing) return;
                 ShowCalibrationResult(result);
+                ShowCalibrationCandidate(profile);
+                DescribeAdaptiveToneResult(result, profile);
             }
         }
         catch (OperationCanceledException)
@@ -172,8 +194,7 @@ public partial class MainWindow
             calibrationBusy = false;
             if (!closing)
             {
-                CalibrationNoiseButton.IsEnabled = true;
-                CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = calibrationNoise is not null;
+                RestoreCalibrationInputButtons();
                 CalibrationEmitButton.IsEnabled = true;
                 CalibrationModeCombo.IsEnabled = CalibrationDeviceText.IsEnabled = true;
                 CalibrationCancelButton.IsEnabled = calibrationEmitting;
@@ -193,7 +214,8 @@ public partial class MainWindow
         calibrationEmitting = true;
         SetPlaybackControls(false);
         CalibrationEmitButton.IsEnabled = false;
-        CalibrationNoiseButton.IsEnabled = CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = false;
+        CalibrationNoiseButton.IsEnabled = CalibrationNoiseWavButton.IsEnabled = CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = false;
+        UpdateCalibrationApplyButtons();
         CalibrationCancelButton.IsEnabled = true;
         CalibrationModeCombo.IsEnabled = CalibrationDeviceText.IsEnabled = false;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token);
@@ -215,26 +237,44 @@ public partial class MainWindow
             SetPlaybackControls(true);
             if (!closing)
             {
-                CalibrationEmitButton.IsEnabled = CalibrationNoiseButton.IsEnabled = true;
-                CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = calibrationNoise is not null;
+                RestoreCalibrationInputButtons();
                 CalibrationModeCombo.IsEnabled = CalibrationDeviceText.IsEnabled = true;
                 CalibrationCancelButton.IsEnabled = calibrationBusy;
             }
         }
     }
 
-    private async void CalibrationWav_Click(object sender, RoutedEventArgs e)
+    private async Task ImportCalibrationAsync(bool noiseStage)
     {
-        if (calibrationBusy || calibrationEmitting || calibrationNoise is null) { CalibrationStateText.Text = "Se requiere una referencia de ruido antes de analizar el WAV."; return; }
+        if (calibrationBusy || calibrationEmitting || closing) return;
+        if (!noiseStage && calibrationNoise is null) { CalibrationStateText.Text = "Se requiere una referencia de ruido antes de analizar el WAV."; return; }
+        string device = CalibrationDeviceText.Text.Trim();
+        if (noiseStage && device.Length == 0)
+        {
+            CalibrationStateText.Text = "Anotá las condiciones de los WAV antes de importar la referencia.";
+            return;
+        }
         var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Audio WAV (*.wav)|*.wav" };
         if (dialog.ShowDialog(this) != true) return;
         int revision = ++calibrationRevision;
         var mode = SelectedCalibrationMode;
         var reference = calibrationNoise;
+        var noiseProfile = calibrationNoiseProfile;
         calibrationBusy = true;
+        if (noiseStage)
+        {
+            calibrationNoise = null;
+            calibrationNoiseProfile = null;
+            CalibrationNoiseHeading.Text = "REFERENCIA · WAV IMPORTADO";
+            CalibrationNoiseText.Text = "Importando…";
+            CalibrationNoiseSummary.Text = "Importando…";
+            CalibrationNoiseSummary.Foreground = (Brush)FindResource("ChannelABrush");
+            CalibrationNoiseMetrics.Text = "Validando muestras";
+            CalibrationNoiseStepText.Text = "Importación en curso";
+        }
         ClearCalibrationTest();
         CalibrationCancelButton.IsEnabled = true;
-        CalibrationNoiseButton.IsEnabled = CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = CalibrationEmitButton.IsEnabled = false;
+        CalibrationNoiseButton.IsEnabled = CalibrationNoiseWavButton.IsEnabled = CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = CalibrationEmitButton.IsEnabled = false;
         CalibrationModeCombo.IsEnabled = CalibrationDeviceText.IsEnabled = false;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token);
         calibrationCancellation = cancellation;
@@ -242,30 +282,100 @@ public partial class MainWindow
         {
             CalibrationStateText.Text = "Validando y analizando WAV…";
             CalibrationStateText.Foreground = (Brush)FindResource("ChannelABrush");
-            var result = await Task.Run(() =>
+            var (noise, result, profile) = await Task.Run(() =>
             {
                 var selection = new AudioRecordingSelection();
                 selection.ImportWav(dialog.FileName, cancellation.Token);
-                var audio = selection.Current!.Audio;
-                return AcousticCalibration.Analyze(audio.GetSamples(), audio.SampleRate, mode, reference!, selection.Current.Source,
-                    cancellation.Token, comparableReference: false);
+                var recording = selection.Current!;
+                var audio = recording.Audio;
+                var samples = audio.GetSamples();
+                if (noiseStage)
+                    return (AcousticCalibration.MeasureNoise(samples, audio.SampleRate, mode, device, recording.Source, cancellation.Token),
+                        (CalibrationResult?)null, AdaptiveCalibration.MeasureNoise(samples, audio.SampleRate, mode,
+                            CalibrationOrigin.Wav, token: cancellation.Token));
+                return ((CalibrationNoise?)null, AcousticCalibration.Analyze(samples, audio.SampleRate, mode, reference!, recording.Source,
+                        cancellation.Token, comparableReference: false),
+                    noiseProfile?.Origin == CalibrationOrigin.Wav
+                        ? AdaptiveCalibration.MeasureTones(noiseProfile, samples, audio.SampleRate, cancellation.Token) : noiseProfile);
             }, cancellation.Token);
-            if (revision == calibrationRevision && !closing) ShowCalibrationResult(result);
+            if (revision != calibrationRevision || closing) return;
+            if (noise is not null && profile is not null) ShowCalibrationNoise(noise, profile);
+            if (result is not null)
+            {
+                ShowCalibrationResult(result);
+                ShowCalibrationCandidate(profile);
+                if (profile?.Origin == CalibrationOrigin.Wav) DescribeAdaptiveToneResult(result, profile);
+                if (noiseProfile?.Origin == CalibrationOrigin.Microphone)
+                    CalibrationStateText.Text += " Para un perfil completo WAV, importá también la referencia de ruido.";
+            }
         }
-        catch (OperationCanceledException) { if (!closing && revision == calibrationRevision) { CalibrationStateText.Text = "Análisis WAV cancelado."; CalibrationStateText.Foreground = (Brush)FindResource("WarningBrush"); CalibrationSignalSummary.Text = "Cancelado"; CalibrationSignalSummary.Foreground = (Brush)FindResource("WarningBrush"); } }
-        catch (Exception ex) { if (!closing && revision == calibrationRevision) { CalibrationStateText.Text = "WAV inconcluso: " + ex.Message; CalibrationStateText.Foreground = (Brush)FindResource("ErrorBrush"); CalibrationSignalSummary.Text = "Inconclusa"; CalibrationSignalSummary.Foreground = (Brush)FindResource("WarningBrush"); CalibrationSignalMetrics.Text = "Sin prueba válida"; } }
+        catch (OperationCanceledException) { ShowCalibrationImportFailure("Importación WAV cancelada.", "Cancelada", "WarningBrush"); }
+        catch (Exception ex) { ShowCalibrationImportFailure("WAV inconcluso: " + ex.Message, "Inconclusa", "ErrorBrush"); }
         finally
         {
             if (ReferenceEquals(calibrationCancellation, cancellation)) calibrationCancellation = null;
             calibrationBusy = false;
-            if (!closing) { CalibrationNoiseButton.IsEnabled = CalibrationEmitButton.IsEnabled = true; CalibrationCaptureButton.IsEnabled = CalibrationWavButton.IsEnabled = calibrationNoise is not null; CalibrationCancelButton.IsEnabled = false; CalibrationModeCombo.IsEnabled = CalibrationDeviceText.IsEnabled = true; }
+            if (!closing) { RestoreCalibrationInputButtons(); CalibrationCancelButton.IsEnabled = false; CalibrationModeCombo.IsEnabled = CalibrationDeviceText.IsEnabled = true; }
         }
+
+        void ShowCalibrationImportFailure(string message, string summary, string brush)
+        {
+            if (closing || revision != calibrationRevision) return;
+            CalibrationStateText.Text = message;
+            CalibrationStateText.Foreground = (Brush)FindResource(brush);
+            var summaryText = noiseStage ? CalibrationNoiseSummary : CalibrationSignalSummary;
+            summaryText.Text = summary;
+            summaryText.Foreground = CalibrationStateText.Foreground;
+            if (noiseStage)
+            {
+                CalibrationNoiseText.Text = "No disponible";
+                CalibrationNoiseMetrics.Text = "Sin referencia válida";
+                CalibrationNoiseStepText.Text = "Repetí la referencia";
+            }
+            else CalibrationSignalMetrics.Text = "Sin prueba válida";
+        }
+    }
+
+    private void RestoreCalibrationInputButtons()
+    {
+        CalibrationNoiseButton.IsEnabled = CalibrationNoiseWavButton.IsEnabled = CalibrationEmitButton.IsEnabled = true;
+        CalibrationWavButton.IsEnabled = calibrationNoise is not null;
+        CalibrationCaptureButton.IsEnabled = calibrationNoise is not null && calibrationNoiseProfile?.Origin != CalibrationOrigin.Wav;
+        UpdateCalibrationApplyButtons();
+    }
+
+    private void DescribeAdaptiveToneResult(CalibrationResult original, AcousticCalibrationProfile? profile)
+    {
+        if (!original.StartSeconds.HasValue && profile?.ToneStartSeconds is double start)
+            CalibrationStateText.Text = $"El perfil adaptativo localizó tonos a {start:0.00} s. Consultá las portadoras válidas en el perfil.";
+        else if (profile?.ToneLevel is not null && !HasUsableTones)
+            CalibrationStateText.Text += " La respuesta adaptativa quedó limitada. Revisá el perfil por portadora.";
+    }
+
+    private void ShowCalibrationNoise(CalibrationNoise result, AcousticCalibrationProfile profile)
+    {
+        calibrationNoise = result;
+        calibrationNoiseProfile = profile;
+        ShowCalibrationCandidate(profile);
+        CalibrationNoiseHeading.Text = $"REFERENCIA · {OriginLabel(profile.Origin).ToUpperInvariant()}";
+        CalibrationNoiseText.Text = DescribeLevel(result.Level) + $"\nOrigen: {result.Source}\n{result.DeviceDescription}\n" +
+            string.Join("\n", AcousticCalibration.Frequencies(result.Mode).Select((frequency, i) =>
+                $"{frequency:0} Hz: {FormatPower(result.BandPowers[i])}"));
+        CalibrationNoiseSummary.Text = HasUsableNoise ? "Disponible" : "Limitada";
+        CalibrationNoiseSummary.Foreground = (Brush)FindResource(HasUsableNoise ? "SuccessBrush" : "WarningBrush");
+        CalibrationNoiseMetrics.Text = ShortLevel(result.Level);
+        CalibrationNoiseStepText.Text = profile.Origin == CalibrationOrigin.Wav ? "Importá los tonos de las mismas condiciones"
+            : "Podés aplicar el ruido o medir los tonos";
+        CalibrationStateText.Text = HasUsableNoise ? "Referencia medida. Podés continuar con la secuencia de tonos."
+            : "Referencia limitada. Revisá las estadísticas por portadora.";
+        CalibrationStateText.Foreground = CalibrationNoiseSummary.Foreground;
     }
 
     private void CalibrationCancel_Click(object sender, RoutedEventArgs e) => calibrationCancellation?.Cancel();
 
     private void ClearCalibrationTest()
     {
+        ShowCalibrationCandidate(calibrationNoiseProfile);
         CalibrationSignalText.Text = "No disponible";
         CalibrationSignalHeading.Text = "PRUEBA · PENDIENTE";
         CalibrationSignalSummary.Text = "Pendiente";

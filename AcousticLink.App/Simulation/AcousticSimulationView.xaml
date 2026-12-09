@@ -95,6 +95,14 @@
                                     <ComboBoxItem Content="Comparar los tres criterios"/>
                                 </ComboBox>
                             </StackPanel>
+                            <TextBlock Text="Detector" Style="{StaticResource SimulationLabel}"/>
+                            <ComboBox x:Name="SimulationDetectionMode" SelectedIndex="0" AutomationProperties.Name="Detector de simulación"
+                                      ToolTip="La calibración digital usa muestras separadas. La comparación comparte la transmisión degradada y el criterio de sincronización.">
+                                <ComboBoxItem Content="Fijo"/>
+                                <ComboBoxItem Content="Adaptativo de ruido"/>
+                                <ComboBoxItem Content="Adaptativo completo"/>
+                                <ComboBoxItem Content="Comparar los tres detectores"/>
+                            </ComboBox>
                             <CheckBox x:Name="Hamming" Content="Hamming (7,4)" Margin="0,5,0,0"
                                       Checked="Transmission_Changed" Unchecked="Transmission_Changed"/>
                             <CheckBox x:Name="Recover" Content="Recuperar borrados de datos"/>

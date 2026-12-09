@@ -4,7 +4,10 @@ using NAudio.Wave;
 
 namespace AcousticLink.App.Audio;
 
-public sealed record SelectedAudioRecording(CapturedAudio Audio, string Source, string FormatDescription);
+public sealed record SelectedAudioRecording(CapturedAudio Audio, string Source, string FormatDescription)
+{
+    public string? DeviceId { get; init; }
+}
 
 // Una única selección compartida por todos los análisis. Se reemplaza solo tras validar el WAV entero.
 public sealed class AudioRecordingSelection
@@ -12,8 +15,8 @@ public sealed class AudioRecordingSelection
     private SelectedAudioRecording? current;
     public SelectedAudioRecording? Current => Volatile.Read(ref current);
 
-    public void SelectMicrophone(CapturedAudio audio, string formatDescription) =>
-        Volatile.Write(ref current, new(audio, "Micrófono", formatDescription));
+    public void SelectMicrophone(CapturedAudio audio, string formatDescription, string? deviceId = null) =>
+        Volatile.Write(ref current, new(audio, "Micrófono", formatDescription) { DeviceId = deviceId });
 
     public void ImportWav(string path, CancellationToken token = default)
     {

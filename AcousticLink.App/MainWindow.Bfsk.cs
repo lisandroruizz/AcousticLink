@@ -153,6 +153,9 @@ public partial class MainWindow
         if (recording is null || capture.IsRecording || captureBusy || analyzing) return;
         StopLiveReception();
         var diagnostics = StartHistoricalDiagnostics(recording);
+        var settings = SelectedRecordingDetection(audioSelection.Current);
+        historicalDetection = settings;
+        diagnostics.Note("Detector de sesión", settings.Status(recording.SampleRate, true));
         analyzing = true; RefreshCapture();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token);
         textReceiveCancellation = cancellation;
@@ -164,7 +167,8 @@ public partial class MainWindow
         bool erasures = hamming && RecoverReceiveErasuresCheckBox.IsChecked == true;
         try
         {
-            var result = await Task.Run(() => new BfskTextReceiver().Receive(recording.GetSamples(),
+            var detector = new BfskToneDetector(settings: settings);
+            var result = await Task.Run(() => new BfskTextReceiver(detector).Receive(recording.GetSamples(),
                 recording.SampleRate, cancellation.Token, hamming, erasures), cancellation.Token);
             if (closing || cancellation.IsCancellationRequested || !ReferenceEquals(audioSelection.Current?.Audio, recording)) return;
             var presented = BfskPresentation.AsSingleChannel(result);
@@ -175,6 +179,7 @@ public partial class MainWindow
         catch (Exception ex) { if (!closing) ReceivedFdmText.Text = $"No se pudo recibir BFSK: {ex.Message}"; diagnostics.Stop("Análisis posterior detenido por error: " + ex.Message); ShowReceiverDiagnostics(diagnostics); }
         finally
         {
+            historicalDetection = null;
             textReceiveCancellation = null;
             CancelReceiveFdmTextButton.IsEnabled = false;
             analyzing = false;

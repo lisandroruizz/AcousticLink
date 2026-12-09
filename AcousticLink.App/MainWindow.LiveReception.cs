@@ -7,10 +7,12 @@ namespace AcousticLink.App;
 
 public partial class MainWindow
 {
-    private sealed class LiveCaptureReception(CapturedAudio audio, IIncrementalTextReceiver receiver, CancellationTokenSource cancellation)
+    private sealed class LiveCaptureReception(CapturedAudio audio, IIncrementalTextReceiver receiver, DetectionSettings settings,
+        CancellationTokenSource cancellation)
     {
         public CapturedAudio Audio { get; } = audio;
         public IIncrementalTextReceiver Receiver { get; } = receiver;
+        public DetectionSettings Settings { get; } = settings;
         public CancellationTokenSource Cancellation { get; } = cancellation;
         public float[] Scratch { get; } = new float[8192];
         public bool Busy, Finished;
@@ -23,14 +25,17 @@ public partial class MainWindow
     private void StartLiveReception(CapturedAudio audio)
     {
         StopLiveReception(); ResetReceptionObservation();
+        var settings = SelectedRecordingDetection(audioSelection.Current);
         IIncrementalTextReceiver receiver = IsBfskReceive
             ? new IncrementalBfskTextReceiver(audio.SampleRate, UseHammingReceiveCheckBox.IsChecked == true,
-                RecoverReceiveErasuresCheckBox.IsChecked == true, audio.MaximumDurationSeconds)
+                RecoverReceiveErasuresCheckBox.IsChecked == true, audio.MaximumDurationSeconds,
+                detector: new BfskToneDetector(settings: settings))
             : new IncrementalFdmTextReceiver(audio.SampleRate, UseHammingReceiveCheckBox.IsChecked == true,
                 RecoverReceiveErasuresCheckBox.IsChecked == true, audio.MaximumDurationSeconds,
-                synchronizer: new FdmFrameSynchronizer(SelectedFdmCriterion));
-        liveReception = new(audio, receiver,
+                synchronizer: new FdmFrameSynchronizer(SelectedFdmCriterion, new FdmToneDetector(settings: settings)));
+        liveReception = new(audio, receiver, settings,
             CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token));
+        manualDiagnostics?.Note("Detector de sesión", settings.Status(audio.SampleRate, IsBfskReceive));
         LiveReceptionStatusText.Text = IsBfskReceive ? "En vivo · buscando cabecera BFSK" : "En vivo · buscando cabeceras A/B";
         ReceptionAView.Clear("Buscando cabecera A…"); ReceptionBView.Clear(IsBfskReceive ? "Canal B no utilizado" : "Buscando cabecera B…");
         CancelReceiveFdmTextButton.IsEnabled = true;
