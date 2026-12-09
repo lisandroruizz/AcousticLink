@@ -4,6 +4,8 @@
 
 El fallo observado en el aula real quedó sin una grabación ni mediciones. **Aula simulada** combina una hipótesis de atenuación, filtrado, reflexiones y murmullo. Sus valores son configurables y su resultado tiene alcance digital.
 
+En FDM, **Comparar los tres criterios** evalúa Referencia, Blando y Avanzado por correlación sobre las mismas muestras degradadas de cada ensayo. El resultado Avanzado agrega correlación, cobertura energética, marcador y posición por canal. Los CSV que incluyen Avanzado agregan diagnósticos de búsqueda y tiempos. El JSON registra la selección Avanzado para repetirla. Los datos y el esquema del CSV histórico se conservan. La matriz nueva y el comando de reproducción están en [Sincronización avanzada](SincronizacionAvanzada.md).
+
 ## Arquitectura
 
 - `Signals/AcousticChannelConfiguration.cs` define y valida los parámetros. `AcousticChannelSimulator.Apply` procesa muestras mono y devuelve una copia transformada con métricas. Puede usarse fuera de WPF.

@@ -1,5 +1,15 @@
 # Estado de desarrollo de AcousticLink
 
+## Sincronización avanzada FDM · Etapa 4 · 09-12-2026
+
+Rama `feature/advanced-synchronization` desde `2d7adcb`, cierre de Detección blanda.
+
+- La [adquisición por correlación](SincronizacionAvanzada.md) refina celdas con cobertura y soporte de preámbulo aun cuando el marcador inicial no es concluyente. Las reglas de cabecera, longitud, CRC, Hamming y UTF-8 siguen gobernando la aceptación. Una recepción puede conservar dos inicios efectivos cercanos, uno por canal.
+- Reverberación Original, semilla 1447, recupera autónomamente ambos mensajes a 57 ms con cobertura energética 16/16 por canal y CRC válidos. En 112 tripletas con emisión, Avanzado validó 74 parejas y 89 transmisiones con al menos un mensaje, frente a 62 y 69 con Referencia y Blando.
+- Los controles de canal abarcaron 128 s por criterio, con cero cabeceras falsas aceptadas y cero mensajes falsamente validados. Los controles estructurados ejercitaron alternancia y marcadores incompatibles. Aula simulada quedó sin sincronización. La línea base de Etapa 2 se regeneró con el mismo SHA-256.
+- Referencia es el valor predeterminado. El criterio Avanzado está disponible en Receptor, Análisis y Simulación. Las comparaciones con los tres criterios comparten el mismo búfer. Siguen pendientes el ensayo acústico físico y las mediciones de calibración por banda.
+- Compilación sin advertencias ni errores y 57 checks aprobados. Las dos variantes temporizadas de Avanzado a 5 ms terminaron con cero bloques rechazados, incluida la entrega bajo carga concurrente de Comparación. Los renders de Simulación y Receptor se efectuaron con muestras digitales.
+
 ## Evidencia blanda de símbolos · Etapa 3 · 09-12-2026
 
 Rama `feature/soft-symbol-detection` desde `7f9720c`, cierre de Simulación de canal.
