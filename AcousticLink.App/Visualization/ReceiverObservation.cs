@@ -25,7 +25,7 @@ public static class ReceptionTimeline
 {
     public static IReadOnlyList<ReceivedField> Fields(FdmTextReceiveResult? reception, bool channelB)
     {
-        if (reception?.Synchronization.StartSeconds is not double origin || reception.Synchronization.IsAmbiguous) return [];
+        if (reception?.Synchronization.StartFor(!channelB) is not double origin || reception.Synchronization.IsAmbiguous) return [];
         var channel = channelB ? reception.ChannelB : reception.ChannelA;
         if (!channel.HeaderValid) return [];
         var fields = new List<ReceivedField>(); double t = origin;

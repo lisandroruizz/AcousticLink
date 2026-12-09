@@ -29,7 +29,7 @@ public static class FdmExperimentCsv
             var syncChannel = channel.Channel == "A" ? result.Synchronization.ChannelA : result.Synchronization.ChannelB;
             var fields = new List<string> { result.AnalyzedAt.ToUniversalTime().ToString("O"), CsvText.Safe(result.AudioSource), result.SampleRate.ToString(Numbers),
                 Number(result.AudioDurationSeconds), channel.Channel, CsvText.Safe(channel.ExpectedMessage), result.UsesHamming ? "si" : "no",
-                result.Synchronization.State.ToString(), Number(result.Synchronization.StartSeconds), channel.Reception.HeaderValid ? "si" : "no",
+                result.Synchronization.State.ToString(), Number(result.Synchronization.StartFor(channel.Channel == "A")), channel.Reception.HeaderValid ? "si" : "no",
                 syncChannel?.Header.Bits ?? "", channel.OriginalReferenceBits, channel.TransmittedReferenceBits };
             var declared = result.DeclaredAmplitudeProfile.HasValue
                 ? Signals.FdmAmplitudeProfiles.Get(result.DeclaredAmplitudeProfile.Value) : null;

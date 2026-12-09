@@ -104,9 +104,9 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         }
         bool Pending(FdmTextChannelResult c) => c.HeaderValid && c.IsReceiving;
         bool done = !Pending(Current.Result.ChannelA) && !Pending(Current.Result.ChannelB);
-        int maximumEnd = (int)Math.Round((nextHeaderOffset / (double)rate +
-            ((hamming ? FdmTextFrameBuilder.MaximumProtectedFrameBits : FdmTextFrameBuilder.MaximumFrameBits) - FdmBitstreamGenerator.HeaderBits)
-            * FdmSequenceDecoder.SymbolDurationSeconds) * rate);
+        double latestStart = Math.Max(sync.StartFor(true)!.Value, sync.StartFor(false)!.Value);
+        int maximumSymbols = hamming ? FdmTextFrameBuilder.MaximumProtectedFrameBits : FdmTextFrameBuilder.MaximumFrameBits;
+        int maximumEnd = (int)Math.Round((latestStart + maximumSymbols * FdmSequenceDecoder.SymbolDurationSeconds) * rate);
         if (done || count >= maximumEnd)
         {
             Finish(count, token);

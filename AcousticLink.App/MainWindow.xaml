@@ -380,6 +380,14 @@
     <ComboBox x:Name="ContinuousHistoryComboBox" DisplayMemberPath="Label" SelectionChanged="ContinuousHistory_Changed" ToolTip="Historial acotado; seleccionar no detiene la escucha"/>
     <Button Content="Volver a la escucha en vivo" Click="ContinuousLive_Click" Margin="0,4,0,10"/>
     <TextBlock Text="RECEPCIÓN" Style="{StaticResource InspectorHeading}"/>
+    <TextBlock Text="Criterio de sincronización FDM" Margin="0,4,0,2"/>
+    <ComboBox x:Name="FdmReceiveCriterion" SelectedIndex="0" Style="{StaticResource InspectorSelector}"
+              AutomationProperties.Name="Criterio de sincronización FDM"
+              ToolTip="Se fija al iniciar una recepción y se usa al analizar WAV o capturas.">
+      <ComboBoxItem Content="Referencia"/>
+      <ComboBoxItem Content="Blando · experimental"/>
+      <ComboBoxItem Content="Avanzado por correlación"/>
+    </ComboBox>
      <ui:ToggleSwitch x:Name="DecodeDuringCaptureCheckBox" Content="Decodificar durante la captura" IsChecked="False" ToolTip="Busca una transmisión en la modalidad seleccionada y procesa símbolos completos usando solo las muestras ya capturadas. Las opciones quedan fijadas al iniciar."/>
     <ui:ToggleSwitch x:Name="UseHammingReceiveCheckBox" ToolTip="Debe coincidir con el modo elegido en el emisor. Hamming no protege la cabecera." Content="Usar Hamming (7,4)" IsChecked="False"/>
     <ui:ToggleSwitch x:Name="RecoverReceiveErasuresCheckBox" ToolTip="Intenta reconstruir uno o dos símbolos ? por palabra usando solo la redundancia Hamming; el CRC verifica el bloque final." Content="Recuperar borrados (?)" IsChecked="False" IsEnabled="False" Margin="0,6"/>
@@ -400,8 +408,8 @@
     <TextBlock Text="La señal muestra mínimos y máximos reales. No clasifica silencio ni actividad." FontSize="12" Foreground="#AABBD0"/>
    </StackPanel></ScrollViewer></TabItem>
    <TabItem Header="Detalle"><TabControl x:Name="ReceiverDetailTabs" Background="Transparent" BorderThickness="0" SelectionChanged="InternalTool_Changed">
-    <TabItem Header="A"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel><visual:ReceptionInspectorView x:Name="ReceptionAInspector" Channel="A" Result="{Binding Result, ElementName=ReceptionAView}"/><Expander Header="Diagnóstico completo"><StackPanel><TextBlock Text="{Binding DiagnosticText, ElementName=ReceptionAView}"/></StackPanel></Expander><Expander Header="Resumen técnico"><TextBlock x:Name="ReceivedChannelAText" Text="Sin analizar"/></Expander></StackPanel></ScrollViewer></TabItem>
-    <TabItem x:Name="ReceptionBDetailTab" Header="B"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel><visual:ReceptionInspectorView x:Name="ReceptionBInspector" Channel="B" Result="{Binding Result, ElementName=ReceptionBView}"/><Expander Header="Diagnóstico completo"><StackPanel><TextBlock Text="{Binding DiagnosticText, ElementName=ReceptionBView}"/></StackPanel></Expander><Expander Header="Resumen técnico"><TextBlock x:Name="ReceivedChannelBText" Text="Sin analizar"/></Expander></StackPanel></ScrollViewer></TabItem>
+    <TabItem Header="A"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel><visual:ReceptionInspectorView x:Name="ReceptionAInspector" Channel="A" Result="{Binding Result, ElementName=ReceptionAView}"/><Expander Header="Diagnóstico completo"><StackPanel><TextBlock Text="{Binding DiagnosticText, ElementName=ReceptionAView}" TextWrapping="Wrap"/></StackPanel></Expander><Expander Header="Resumen técnico"><TextBlock x:Name="ReceivedChannelAText" Text="Sin analizar"/></Expander></StackPanel></ScrollViewer></TabItem>
+    <TabItem x:Name="ReceptionBDetailTab" Header="B"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel><visual:ReceptionInspectorView x:Name="ReceptionBInspector" Channel="B" Result="{Binding Result, ElementName=ReceptionBView}"/><Expander Header="Diagnóstico completo"><StackPanel><TextBlock Text="{Binding DiagnosticText, ElementName=ReceptionBView}" TextWrapping="Wrap"/></StackPanel></Expander><Expander Header="Resumen técnico"><TextBlock x:Name="ReceivedChannelBText" Text="Sin analizar"/></Expander></StackPanel></ScrollViewer></TabItem>
     <TabItem Header="Global"><ScrollViewer VerticalScrollBarVisibility="Auto"><TextBlock x:Name="ReceivedFdmText" Text="Sin recepción de texto."/></ScrollViewer></TabItem>
    </TabControl></TabItem>
   </TabControl></Grid></Border>

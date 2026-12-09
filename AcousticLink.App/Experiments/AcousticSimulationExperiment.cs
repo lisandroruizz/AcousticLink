@@ -11,6 +11,9 @@ public sealed record AcousticSimulationRequest(string Scenario, ExperimentMode M
 {
     public bool StrictFdm { get; init; }
     public bool SoftFdm { get; init; }
+    public bool AdvancedFdm { get; init; }
+    public FdmSynchronizationCriterion FdmCriterion => AdvancedFdm ? FdmSynchronizationCriterion.Advanced :
+        SoftFdm ? FdmSynchronizationCriterion.Soft : FdmSynchronizationCriterion.Reference;
     public AcousticNoiseRecording? Background { get; init; }
     public double? NoTransmissionSeconds { get; init; }
 }
@@ -93,8 +96,8 @@ public static class AcousticSimulationExperiment
         if (string.IsNullOrWhiteSpace(request.Scenario) || !Enum.IsDefined(request.Mode))
             throw new ArgumentException("Indicá un escenario y modalidad válidos.");
         if (request.RecoverErasures && !request.Hamming ||
-            (request.StrictFdm || request.SoftFdm) && request.Mode != ExperimentMode.Fdm || request.StrictFdm && request.SoftFdm)
-            throw new ArgumentException("La recuperación requiere Hamming. Los criterios estricto y blando son exclusivos de FDM y se eligen por separado.");
+            !ValidCriteria(request.Mode, request.StrictFdm, request.SoftFdm, request.AdvancedFdm))
+            throw new ArgumentException("La recuperación requiere Hamming. Los criterios de sincronización FDM se eligen por separado.");
         ArgumentNullException.ThrowIfNull(request.Channel);
         // Cada resultado conserva su configuración incluso si el llamador edita sus listas más tarde.
         request.Channel.Validate(FdmBitstreamGenerator.SampleRate);
@@ -141,7 +144,8 @@ public static class AcousticSimulationExperiment
         long allocated;
         if (request.Mode == ExperimentMode.Fdm)
         {
-            var receiver = new FdmTextReceiver(new FdmFrameSynchronizer(!request.StrictFdm, useSoftEvidence: request.SoftFdm));
+            var receiver = new FdmTextReceiver(new FdmFrameSynchronizer(request.FdmCriterion,
+                toleratePreambleErasures: !request.StrictFdm));
             var reception = receiver.Receive(samples, rate, token, request.Hamming, request.RecoverErasures);
             elapsed = Stopwatch.GetElapsedTime(start);
             allocated = GC.GetAllocatedBytesForCurrentThread() - allocationStart;
@@ -154,9 +158,9 @@ public static class AcousticSimulationExperiment
                     request.Hamming, request.RecoverErasures, Source, request.Profile, reception, token)
                 : null;
             channels = [
-                new("A", reception.ChannelA.HeaderValid ? sync.StartSeconds : null, sync.ChannelA?.ToleratedPreambleErasures, measured?.ChannelA, reception.ChannelA)
+                new("A", reception.ChannelA.HeaderValid ? sync.StartFor(true) : null, sync.ChannelA?.ToleratedPreambleErasures, measured?.ChannelA, reception.ChannelA)
                 { Header = sync.ChannelA?.Header },
-                new("B", reception.ChannelB.HeaderValid ? sync.StartSeconds : null, sync.ChannelB?.ToleratedPreambleErasures, measured?.ChannelB, reception.ChannelB)
+                new("B", reception.ChannelB.HeaderValid ? sync.StartFor(false) : null, sync.ChannelB?.ToleratedPreambleErasures, measured?.ChannelB, reception.ChannelB)
                 { Header = sync.ChannelB?.Header }
             ];
         }
@@ -177,13 +181,15 @@ public static class AcousticSimulationExperiment
     }
 
     public static AcousticSimulationSeries RunSeries(AcousticSimulationRequest request, int repetitions, AcousticSweep sweep,
-        IProgress<(int Completed, int Total)>? progress = null, CancellationToken token = default, bool compareFdmCriteria = false)
+        IProgress<(int Completed, int Total)>? progress = null, CancellationToken token = default,
+        bool compareFdmCriteria = false, bool includeAdvanced = false)
     {
         token.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Channel);
         if (repetitions is < 1 or > MaximumRepetitions) throw new ArgumentOutOfRangeException(nameof(repetitions));
-        if (compareFdmCriteria && (request.Mode != ExperimentMode.Fdm || request.StrictFdm || request.SoftFdm))
+        if (includeAdvanced && !compareFdmCriteria || compareFdmCriteria &&
+            (request.Mode != ExperimentMode.Fdm || request.StrictFdm || request.SoftFdm || request.AdvancedFdm))
             throw new ArgumentException("La comparación pareada parte del criterio FDM de referencia.");
         if (sweep == AcousticSweep.Profile && request.Mode != ExperimentMode.Fdm)
             throw new ArgumentException("El barrido de amplitud usa perfiles FDM.");
@@ -203,7 +209,7 @@ public static class AcousticSimulationExperiment
                 (p.Name, request with { Profile = p.Profile })).ToArray(),
             _ => throw new ArgumentOutOfRangeException(nameof(sweep))
         };
-        int total = settings.Length * repetitions * (compareFdmCriteria ? 2 : 1);
+        int total = settings.Length * repetitions * (includeAdvanced ? 3 : compareFdmCriteria ? 2 : 1);
         var trials = new List<AcousticSimulationTrial>(total);
         var groups = new List<AcousticSimulationGroup>(settings.Length);
         AcousticSimulationRun? first = null;
@@ -214,6 +220,7 @@ public static class AcousticSimulationExperiment
             var setting = settings[group];
             var members = new List<AcousticSimulationTrial>(repetitions);
             List<AcousticSimulationTrial>? soft = compareFdmCriteria ? new(repetitions) : null;
+            List<AcousticSimulationTrial>? advanced = includeAdvanced ? new(repetitions) : null;
             for (int i = 0; i < repetitions; i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -228,6 +235,12 @@ public static class AcousticSimulationExperiment
                         run.Trial.SampleRate, run.Trial.Channel, token));
                     progress?.Report((++completed, total));
                 }
+                if (advanced is not null)
+                {
+                    advanced.Add(Observe(run.Trial.Request with { AdvancedFdm = true }, id + "-AVANZADO", run.Degraded,
+                        run.Trial.SampleRate, run.Trial.Channel, token));
+                    progress?.Report((++completed, total));
+                }
             }
             trials.AddRange(members);
             groups.Add(AcousticSimulationGroup.From(setting.Label + (soft is null ? "" : " · referencia"), members[0].Request, members));
@@ -236,8 +249,19 @@ public static class AcousticSimulationExperiment
                 trials.AddRange(soft);
                 groups.Add(AcousticSimulationGroup.From(setting.Label + " · blando", soft[0].Request, soft));
             }
+            if (advanced is not null)
+            {
+                trials.AddRange(advanced);
+                groups.Add(AcousticSimulationGroup.From(setting.Label + " · avanzado", advanced[0].Request, advanced));
+            }
         }
         token.ThrowIfCancellationRequested();
         return new(trials.AsReadOnly(), groups.AsReadOnly(), first!);
+    }
+
+    internal static bool ValidCriteria(ExperimentMode mode, bool strict, bool soft, bool advanced)
+    {
+        int selected = (strict ? 1 : 0) + (soft ? 1 : 0) + (advanced ? 1 : 0);
+        return selected == 0 || selected == 1 && mode == ExperimentMode.Fdm;
     }
 }

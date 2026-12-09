@@ -1,5 +1,6 @@
 using AcousticLink.App.Audio;
 using AcousticLink.App.Protocol;
+using AcousticLink.App.Signals;
 using System.Windows;
 
 namespace AcousticLink.App;
@@ -26,7 +27,8 @@ public partial class MainWindow
             ? new IncrementalBfskTextReceiver(audio.SampleRate, UseHammingReceiveCheckBox.IsChecked == true,
                 RecoverReceiveErasuresCheckBox.IsChecked == true, audio.MaximumDurationSeconds)
             : new IncrementalFdmTextReceiver(audio.SampleRate, UseHammingReceiveCheckBox.IsChecked == true,
-                RecoverReceiveErasuresCheckBox.IsChecked == true, audio.MaximumDurationSeconds);
+                RecoverReceiveErasuresCheckBox.IsChecked == true, audio.MaximumDurationSeconds,
+                synchronizer: new FdmFrameSynchronizer(SelectedFdmCriterion));
         liveReception = new(audio, receiver,
             CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token));
         LiveReceptionStatusText.Text = IsBfskReceive ? "En vivo · buscando cabecera BFSK" : "En vivo · buscando cabeceras A/B";

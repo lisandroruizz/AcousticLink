@@ -6,6 +6,7 @@ using System.Threading.Channels;
 using System.Windows;
 using System.Windows.Controls;
 using AcousticLink.App.Protocol;
+using AcousticLink.App.Signals;
 using AcousticLink.App.Visualization;
 
 namespace AcousticLink.App;
@@ -14,6 +15,7 @@ public partial class MainWindow
 {
     private sealed class ListeningSession
     {
+        public FdmSynchronizationCriterion FdmCriterion;
         public readonly record struct QueuedBlock(float[] Samples, int Rate, long EnqueuedAt);
         public sealed class Timing
         {
@@ -93,7 +95,7 @@ public partial class MainWindow
         continuousLastError = "";
         ReceiverSignalMonitor.BeginLive("Escucha continua · esperando muestras reales…");
         if (MonitorSourceComboBox.SelectedIndex == 0) DashboardSignalMonitor.BeginLive("Micrófono continuo · esperando muestras…");
-        var session = new ListeningSession { IsBfsk = IsBfskReceive };
+        var session = new ListeningSession { IsBfsk = IsBfskReceive, FdmCriterion = SelectedFdmCriterion };
         session.Diagnostics = new(session.IsBfsk ? "BFSK" : "FDM", "Micrófono · escucha continua", true,
             session.IsBfsk, sessionId: session.Id);
         continuousListening = session;
@@ -183,7 +185,8 @@ public partial class MainWindow
                 if (session.Receiver is null)
                 {
                     session.Receiver = session.IsBfsk ? new ContinuousBfskReceiver(block.Rate, hamming, erasures, session.Id)
-                        : new ContinuousFdmReceiver(block.Rate, hamming, erasures, session.Id);
+                        : new ContinuousFdmReceiver(block.Rate, hamming, erasures, session.Id,
+                            new FdmFrameSynchronizer(session.FdmCriterion));
                     session.Receiver.Received += entry =>
                     {
                         session.Diagnostics?.ObserveProgress(entry.Result, entry.StartSample);
@@ -483,7 +486,7 @@ public partial class MainWindow
             session.Displayed = update;
             Interlocked.Exchange(ref session.LastUi, Stopwatch.GetTimestamp());
         }
-        StartCaptureButton.IsEnabled = LoadWavButton.IsEnabled = UseHammingReceiveCheckBox.IsEnabled = RecoverReceiveErasuresCheckBox.IsEnabled = DecodeDuringCaptureCheckBox.IsEnabled = ReceiverModeComboBox.IsEnabled = false;
+        StartCaptureButton.IsEnabled = LoadWavButton.IsEnabled = UseHammingReceiveCheckBox.IsEnabled = RecoverReceiveErasuresCheckBox.IsEnabled = DecodeDuringCaptureCheckBox.IsEnabled = ReceiverModeComboBox.IsEnabled = FdmReceiveCriterion.IsEnabled = false;
         StopCaptureButton.IsEnabled = false;
         DisableManualAudioTools();
         int rate = Volatile.Read(ref session.Rate);

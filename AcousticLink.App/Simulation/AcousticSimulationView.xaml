@@ -86,11 +86,13 @@
                                 <ComboBox x:Name="Profile" DisplayMemberPath="Label" AutomationProperties.Name="Perfil de amplitud"/>
                                 <TextBlock Text="Criterio FDM" Style="{StaticResource SimulationLabel}"/>
                                 <ComboBox x:Name="FdmCriterion" AutomationProperties.Name="Criterio FDM"
-                                          ToolTip="Referencia y blando admiten hasta dos borrados de preámbulo. La comparación usa las mismas muestras en los dos criterios.">
+                                          ToolTip="Los tres criterios admiten hasta dos borrados de preámbulo y exigen marcador exacto. La comparación comparte las mismas muestras.">
                                     <ComboBoxItem Content="Referencia"/>
                                     <ComboBoxItem Content="Blando · experimental"/>
                                     <ComboBoxItem Content="Comparar referencia y blando"/>
                                     <ComboBoxItem Content="Preámbulo estricto"/>
+                                    <ComboBoxItem Content="Avanzado por correlación"/>
+                                    <ComboBoxItem Content="Comparar los tres criterios"/>
                                 </ComboBox>
                             </StackPanel>
                             <CheckBox x:Name="Hamming" Content="Hamming (7,4)" Margin="0,5,0,0"

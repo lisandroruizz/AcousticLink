@@ -392,7 +392,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         captureBusy = true;
         SaveCaptureButton.IsEnabled = false;
         bool decodeDuringCapture = DecodeDuringCaptureCheckBox.IsChecked == true;
-        DecodeDuringCaptureCheckBox.IsEnabled = UseHammingReceiveCheckBox.IsEnabled = RecoverReceiveErasuresCheckBox.IsEnabled = ReceiverModeComboBox.IsEnabled = false;
+        DecodeDuringCaptureCheckBox.IsEnabled = UseHammingReceiveCheckBox.IsEnabled = RecoverReceiveErasuresCheckBox.IsEnabled = ReceiverModeComboBox.IsEnabled = FdmReceiveCriterion.IsEnabled = false;
         CaptureStatusText.Text = "Inicializando micrófono...";
         try
         {
@@ -502,6 +502,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         QueueLiveReception();
         DecodeDuringCaptureCheckBox.IsEnabled = !capture.IsRecording && !captureBusy;
         ReceiverModeComboBox.IsEnabled = !capture.IsRecording && !captureBusy && !analyzing && continuousListening is null;
+        FdmReceiveCriterion.IsEnabled = ReceiverModeComboBox.IsEnabled && !IsBfskReceive;
         CaptureProgressBar.Value = recording is null ? 0 : Math.Min(1, recording.GetMetrics().DurationSeconds / recording.MaximumDurationSeconds);
         if (capture.IsRecording && !captureBusy && ReferenceEquals(recording, capture.Recording) && recording is not null)
             UpdateLiveWaveform(recording);
@@ -845,6 +846,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void CancelFdmSync_Click(object sender, RoutedEventArgs e) => fdmSyncCancellation?.Cancel();
 
+    private FdmSynchronizationCriterion SelectedFdmCriterion => (FdmSynchronizationCriterion)Math.Max(0, FdmReceiveCriterion.SelectedIndex);
+
     private async void SynchronizeFdm_Click(object sender, RoutedEventArgs e)
     {
         var recording = audioSelection.Current?.Audio;
@@ -862,7 +865,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         CancelFdmSyncButton.IsEnabled = true;
         try
         {
-            var result = await Task.Run(() => new FdmFrameSynchronizer()
+            var criterion = SelectedFdmCriterion;
+            var result = await Task.Run(() => new FdmFrameSynchronizer(criterion)
                 .Find(recording.GetSamples(), recording.SampleRate, count, cancellation.Token), cancellation.Token);
             if (closing) return;
             string Describe(string name, FdmSynchronizedChannel? channel)
@@ -919,7 +923,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         bool recoverErasures = useHamming && RecoverReceiveErasuresCheckBox.IsChecked == true;
         try
         {
-            var result = await Task.Run(() => new FdmTextReceiver().Receive(recording.GetSamples(), recording.SampleRate, cancellation.Token, useHamming, recoverErasures), cancellation.Token);
+            var criterion = SelectedFdmCriterion;
+            var result = await Task.Run(() => new FdmTextReceiver(new FdmFrameSynchronizer(criterion))
+                .Receive(recording.GetSamples(), recording.SampleRate, cancellation.Token, useHamming, recoverErasures), cancellation.Token);
             if (closing) return;
             ShowFdmReception(result, recording);
             FinishHistoricalDiagnostics(diagnostics, recording, result);
@@ -1011,8 +1017,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         AnalysisSummaryHeadline.Text = "Medición en curso · resultados aún no disponibles";
         try
         {
+            var criterion = SelectedFdmCriterion;
             var result = await Task.Run(() => new FdmExperimentAnalyzer().Analyze(selected.Audio.GetSamples(), selected.Audio.SampleRate,
-                a, b, hamming, selected.Source, cancellation.Token, declaredProfile, recoverErasures), cancellation.Token);
+                a, b, hamming, selected.Source, cancellation.Token, declaredProfile, recoverErasures, criterion), cancellation.Token);
             if (closing) return;
             lastExperiment = result;
             MetricsAView.Show(result.ChannelA, result.UsesHamming);
@@ -1048,7 +1055,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 (result.DeclaredAmplitudeProfile.HasValue ? FdmAmplitudeProfiles.Get(result.DeclaredAmplitudeProfile.Value).Label : "no informado") +
                 $"\n{result.SampleRate} Hz · {result.AudioDurationSeconds:0.000} s · " +
                 (result.UsesHamming ? $"recuperación de borrados {(result.ErasureRecoveryEnabled ? "habilitada" : "deshabilitada")} · " : "") +
-                $"sincronización {result.Synchronization.State}";
+                $"sincronización {result.Synchronization.State} · {FdmSynchronizationPresentation.CriterionLabel(result.Synchronization.Criterion)}";
             ExperimentChannelAText.Text = ChannelSummary(result.ChannelA);
             ExperimentChannelBText.Text = ChannelSummary(result.ChannelB);
             ExperimentSummaryText.Text += $"\nMedición UTC: {result.AnalyzedAt:O}";

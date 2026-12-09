@@ -85,7 +85,8 @@ public sealed class ReceiverSessionDiagnostics
                 currentFrameKey = frameKey;
                 candidate = headerA = headerB = payloadA = payloadB = hammingA = hammingB = false;
             }
-            bool possible = result.Synchronization.Reason.Contains("Candidata", StringComparison.OrdinalIgnoreCase);
+            bool possible = result.Synchronization.HasPendingSearch ||
+                result.Synchronization.Reason.Contains("Candidata", StringComparison.OrdinalIgnoreCase);
             if (possible && !candidate)
             { candidate = true; candidates++; Add("Candidato", "Cabecera completa candidata; el sincronizador aún evalúa su posición temporal."); }
             if (!possible && candidate && !headerA && !headerB &&

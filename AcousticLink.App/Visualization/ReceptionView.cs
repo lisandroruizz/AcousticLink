@@ -59,12 +59,27 @@ public sealed class ReceptionView : UserControl
         foreach (string value in new[] { "① Sincronía · " + sync, "② Datos · " + data, "③ Hamming · " + hamming, "④ CRC · " + crc })
             route.Children.Add(new TextBlock { Text = value, FontSize = 13, LineHeight = 18, Foreground = value.StartsWith("③") ? (Brush)FindResource("HammingBrush") : (Brush)FindResource("MutedBrush") });
         panel.Children.Add(route);
+        string acquisitionText = "";
+        if (synchronization.SearchDiagnostics is { } search)
+        {
+            acquisitionText = $"Criterio FDM · {FdmSynchronizationPresentation.CriterionLabel(synchronization.Criterion)}";
+            if (search.Acquisition is { } acquisition)
+            {
+                acquisitionText += "\n" + FdmSynchronizationPresentation.ChannelLabel(acquisition, channelName != "B", acquisition.SampleRate);
+            }
+            var details = Label(acquisitionText, 12);
+            details.TextWrapping = TextWrapping.Wrap;
+            panel.Children.Add(details);
+            acquisitionText += "\n";
+            if (search.Acquisition is { } diagnostics)
+                acquisitionText += FdmSynchronizationPresentation.SearchLabel(diagnostics, diagnostics.SampleRate) + "\n";
+        }
         var open = new Button { Content = "Explorar texto / trama →", Padding = new Thickness(8, 4, 8, 4), MinHeight = 28 };
         open.Click += (_, _) => TextRequested?.Invoke(); panel.Children.Add(open);
         SetValue(DiagnosticTextPropertyKey, $"Canal {channelName} · {MessageStatus(channel)}\nSincronización: {synchronization.State} · cabecera: {sync}\nDatos: {data} · longitud leída: {channel.ByteLength?.ToString() ?? "No disponible"} bytes\n" +
             $"Concluyentes: {channel.Block?.ConclusiveCount.ToString() ?? "No disponible"} · '?': {channel.Block?.InconclusiveCount.ToString() ?? "No disponible"}\n" +
             (channel.UsesHamming ? $"Hamming activo · recuperación {(channel.ErasureRecoveryEnabled ? "habilitada" : "deshabilitada")} · {h?.WordCount.ToString() ?? "No disponible"} palabras · {hamming} · {(channel.HammingCoversCompleteBlock ? "bloque completo" : "solo longitud o fragmento")}\n" : "Hamming desactivado\n") +
-            $"CRC: {crc}\n{channel.Reason}\n{(channel.IsReceiving ? "Procesamiento incremental de muestras recibidas." : "Procesamiento del bloque recibido.")}");
+            acquisitionText + $"CRC: {crc}\n{channel.Reason}\n{(channel.IsReceiving ? "Procesamiento incremental de muestras recibidas." : "Procesamiento del bloque recibido.")}");
         if (changed) WorkspaceMotion.Reveal(this);
     }
 }

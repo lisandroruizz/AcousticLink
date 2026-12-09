@@ -41,13 +41,14 @@ public sealed class FdmExperimentAnalyzer
 {
     public FdmExperimentResult Analyze(ReadOnlySpan<float> samples, int sampleRate, string expectedA, string expectedB,
         bool useHamming = false, string audioSource = "Sin origen especificado", CancellationToken token = default,
-        FdmAmplitudeProfile? declaredAmplitudeProfile = null, bool recoverErasures = false)
+        FdmAmplitudeProfile? declaredAmplitudeProfile = null, bool recoverErasures = false,
+        FdmSynchronizationCriterion criterion = FdmSynchronizationCriterion.Reference)
     {
         if (declaredAmplitudeProfile.HasValue) _ = FdmAmplitudeProfiles.Get(declaredAmplitudeProfile.Value);
         var references = new FdmTextFrameBuilder().Build(expectedA, expectedB, useHamming);
         // El receptor decide sincronización y CRC a partir del audio, nunca de los textos esperados.
         recoverErasures = useHamming && recoverErasures;
-        var reception = new FdmTextReceiver().Receive(samples, sampleRate, token, useHamming, recoverErasures);
+        var reception = new FdmTextReceiver(new FdmFrameSynchronizer(criterion)).Receive(samples, sampleRate, token, useHamming, recoverErasures);
         return EvaluateReception(samples, sampleRate, expectedA, expectedB, useHamming, recoverErasures,
             audioSource, declaredAmplitudeProfile, reception, token, references);
     }
@@ -64,17 +65,21 @@ public sealed class FdmExperimentAnalyzer
         if (sync.DataStartSeconds.HasValue)
         {
             var decoder = new FdmSequenceDecoder();
-            double origin = sync.DataStartSeconds.Value * sampleRate;
+            double startA = sync.DataStartFor(true)!.Value, startB = sync.DataStartFor(false)!.Value;
             double step = FdmSequenceDecoder.SymbolDurationSeconds * sampleRate;
             int maximum = Math.Max(references.ChannelA.EncodedBlockBitCount, references.ChannelB.EncodedBlockBitCount);
             for (int i = 0; i < maximum; i++)
             {
                 token.ThrowIfCancellationRequested();
-                if (Math.Round(origin + (i + 1) * step) > samples.Length) break;
-                // Límites calculados desde un único origen absoluto, sin acumular pasos redondeados.
-                var symbol = decoder.DecodeMessageSymbol(samples, sampleRate, sync.DataStartSeconds.Value, i, token);
-                if (i < references.ChannelA.EncodedBlockBitCount) rawA.Append(symbol.ChannelA.Bits);
-                if (i < references.ChannelB.EncodedBlockBitCount) rawB.Append(symbol.ChannelB.Bits);
+                bool readA = reception.ChannelA.HeaderValid && i < references.ChannelA.EncodedBlockBitCount &&
+                    Math.Round(startA * sampleRate + (i + 1) * step) <= samples.Length;
+                bool readB = reception.ChannelB.HeaderValid && i < references.ChannelB.EncodedBlockBitCount &&
+                    Math.Round(startB * sampleRate + (i + 1) * step) <= samples.Length;
+                if (!readA && !readB) break;
+                var symbol = decoder.DecodeMessageSymbol(samples, sampleRate, readA ? startA : startB, i, token);
+                if (readA) rawA.Append(symbol.ChannelA.Bits);
+                if (readB) rawB.Append((readA && startA != startB
+                    ? decoder.DecodeMessageSymbol(samples, sampleRate, startB, i, token) : symbol).ChannelB.Bits);
             }
         }
         var a = Evaluate("A", expectedA, references.ChannelA, rawA.ToString(), reception.ChannelA, useHamming, token, recoverErasures);

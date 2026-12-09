@@ -178,7 +178,7 @@ public partial class AcousticSimulationView : UserControl
             MessageB.Text = request.MessageB;
             Hamming.IsChecked = request.Hamming;
             Recover.IsChecked = request.RecoverErasures;
-            FdmCriterion.SelectedIndex = request.StrictFdm ? 3 : request.SoftFdm ? 1 : 0;
+            FdmCriterion.SelectedIndex = request.StrictFdm ? 3 : request.AdvancedFdm ? 4 : request.SoftFdm ? 1 : 0;
             Seed.Text = request.Seed.ToString(CultureInfo.CurrentCulture);
             Repetitions.Text = "1";
             Sweep.SelectedIndex = 0;
@@ -221,6 +221,7 @@ public partial class AcousticSimulationView : UserControl
         {
             StrictFdm = IsFdm && FdmCriterion.SelectedIndex == 3,
             SoftFdm = IsFdm && FdmCriterion.SelectedIndex == 1,
+            AdvancedFdm = IsFdm && FdmCriterion.SelectedIndex == 4,
             Background = noise == AcousticNoiseKind.Wav ? background : null
         };
     }
@@ -277,7 +278,8 @@ public partial class AcousticSimulationView : UserControl
             return;
         }
         var sweep = single ? AcousticSweep.None : (AcousticSweep)Sweep.SelectedIndex;
-        bool compare = IsFdm && FdmCriterion.SelectedIndex == 2;
+        bool compareAdvanced = IsFdm && FdmCriterion.SelectedIndex == 5;
+        bool compare = IsFdm && (compareAdvanced || FdmCriterion.SelectedIndex == 2);
         ClearResults();
         await DuringOperationAsync("Preparando simulación…", async token =>
         {
@@ -290,7 +292,7 @@ public partial class AcousticSimulationView : UserControl
             });
             var result = await Task.Run(() =>
             {
-                var selection = AcousticSimulationExperiment.RunSeries(request, repeats, sweep, progress, token, compare);
+                var selection = AcousticSimulationExperiment.RunSeries(request, repeats, sweep, progress, token, compare, compareAdvanced);
                 return (Series: selection, Preview: SignalPreview.Create(selection.First, token));
             }, token);
             token.ThrowIfCancellationRequested();
@@ -366,7 +368,8 @@ public partial class AcousticSimulationView : UserControl
         string noise = c.NoiseKind == AcousticNoiseKind.None ? "sin ruido continuo" :
             c.NoiseLevel == AcousticNoiseLevel.TargetSnr ? $"SNR {c.TargetSnrDb:0.##} dB" : $"RMS {c.FixedNoiseRms:0.####}";
         string profile = request.Mode == ExperimentMode.Fdm ? $" · {FdmAmplitudeProfiles.Get(request.Profile).Name}" : "";
-        string criterion = request.Mode != ExperimentMode.Fdm ? "" : request.StrictFdm ? " · estricto" : request.SoftFdm ? " · blando" : " · referencia";
+        string criterion = request.Mode != ExperimentMode.Fdm ? "" : request.StrictFdm ? " · estricto"
+            : $" · {FdmSynchronizationPresentation.CriterionLabel(request.FdmCriterion)}";
         return $"{trial.Id}{criterion} · semilla {request.Seed} · {c.AttenuationDb:0.##} dB · {noise}{profile}";
     }
 
@@ -384,8 +387,8 @@ public partial class AcousticSimulationView : UserControl
         TrialOutcome.Text = $"{valid}/{channels} mensajes validados · " +
             (trial.Ambiguous ? "búsqueda ambigua" : $"{trial.Channels.Count(c => c.Reception.HeaderValid)}/{channels} canales sincronizados");
         TrialOutcome.Foreground = (Brush)FindResource(valid == channels ? "SuccessBrush" : "WarningBrush");
-        string syncMode = r.Mode == ExperimentMode.Fdm ? r.StrictFdm ? " · preámbulo estricto" :
-            r.SoftFdm ? " · criterio blando experimental" : " · criterio de referencia" : "";
+        string syncMode = r.Mode != ExperimentMode.Fdm ? "" : r.StrictFdm ? " · preámbulo estricto" :
+            r.SoftFdm ? " · criterio blando experimental" : r.AdvancedFdm ? " · Avanzado por correlación" : " · criterio de referencia";
         string noise = r.Channel.NoiseKind switch
         {
             AcousticNoiseKind.White => "Ruido blanco",
@@ -408,7 +411,9 @@ public partial class AcousticSimulationView : UserControl
         if (r.Mode == ExperimentMode.Fdm)
             TrialDetails.Text += $"\nPosiciones con marcador exacto: {trial.ExactMarkerPositions?.ToString() ?? "no disponibles"}" +
                 $" · posiciones aceptadas: {trial.AcceptedPositions?.ToString() ?? "no disponibles"}";
-        if (trial.Ranking is { } ranking)
+        if (trial.HeaderSearch?.Acquisition is { } search)
+            TrialDetails.Text += "\n" + FdmSynchronizationPresentation.SearchLabel(search, trial.SampleRate);
+        if (!r.AdvancedFdm && trial.Ranking is { } ranking)
             TrialDetails.Text += $"\nContraste de alineación {ranking.ConventionalScore:0.0000} · soporte medio de borrados {ranking.MeanErasureSupport?.ToString("0.000") ?? "no disponible"} ({ranking.SupportedErasures})" +
                 $" · ajuste blando {(ranking.SelectedStartSample - ranking.ReferenceStartSample) * 1000.0 / trial.SampleRate:0.###} ms";
         foreach (var channel in trial.Channels)
@@ -431,8 +436,11 @@ public partial class AcousticSimulationView : UserControl
                 _ => "sin comparación"
             };
             AddDetail(panel, ReceptionView.MessageStatus(reception), ReceptionView.MessageColor(reception), 15);
-            AddDetail(panel, $"Inicio estimado: {(channel.StartSeconds is double start ? $"{start:0.###} s" : "no disponible")}" +
-                $" · borrados de preámbulo: {channel.PreambleErasures?.ToString() ?? "no disponible"}");
+            if (trial.HeaderSearch?.Acquisition is { } acquisition)
+                AddDetail(panel, FdmSynchronizationPresentation.ChannelLabel(acquisition, channel.Name == "A", trial.SampleRate));
+            else
+                AddDetail(panel, $"Inicio estimado: {(channel.StartSeconds is double start ? $"{start:0.###} s" : "no disponible")}" +
+                    $" · borrados de preámbulo: {channel.PreambleErasures?.ToString() ?? "no disponible"}");
             AddDetail(panel, $"CRC {crc} · texto «{reception.Text ?? "sin texto"}» · {match}");
             AddDetail(panel, DescribeBits(r.Hamming ? "Antes de Hamming" : "Bloque recibido", stats?.Before));
             if (r.Hamming)
