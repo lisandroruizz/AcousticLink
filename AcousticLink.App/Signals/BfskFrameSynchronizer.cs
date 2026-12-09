@@ -153,12 +153,35 @@ public sealed class BfskFrameSynchronizer
                 else nextFine = Math.Min(endFine, position + fine);
             }
             if (finePending) return Failure("Candidata de cabecera en refinamiento temporal.");
-            double start = refiningBest.Position / (double)rate;
+            int positionWithOnset = AlignQuietOnset(samples, refiningBest.Position, last);
+            double start = positionWithOnset / (double)rate;
             var recovered = owner.decoder.DecodeMessageBlock(samples, rate, start, header.Length, token);
+            if (positionWithOnset != refiningBest.Position && recovered.Bits != header)
+            {
+                start = refiningBest.Position / (double)rate;
+                recovered = owner.decoder.DecodeMessageBlock(samples, rate, start, header.Length, token);
+            }
             return cached = new(true, start, recovered.Bits[..BfskFrameBuilder.Preamble.Length],
                 recovered.Bits[BfskFrameBuilder.Preamble.Length..],
                 start + header.Length * BfskSequenceDecoder.BitDurationSeconds, null,
                 "Cabecera BFSK validada; datos y CRC todavía no comprobados.") { Header = recovered };
+        }
+
+        private int AlignQuietOnset(ReadOnlySpan<float> samples, int position, int last)
+        {
+            int first = Math.Max(0, position - fine);
+            int limit = Math.Min(last, position + fine) + 1;
+            int baselineStart = Math.Max(0, first - fine);
+            float baseline = samples[baselineStart];
+            int departure = baselineStart + 1;
+            while (departure <= limit && samples[departure] == baseline)
+                departure++;
+
+            // La envolvente BFSK empieza en la línea de base. El paso fino puede caer
+            // antes o después de ese inicio; usarlo solo si hay reposo previo observable.
+            int onset = departure - 1;
+            return departure <= limit && onset >= first && departure - baselineStart >= fine &&
+                samples[departure + 1] != baseline ? onset : position;
         }
     }
 

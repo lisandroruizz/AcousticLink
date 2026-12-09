@@ -58,11 +58,15 @@ public sealed class BfskTextReceiver
             return new(sync, new(state, false, null, null, null, null, sync.Reason)
             { UsesHamming = useHamming, ErasureRecoveryEnabled = useHamming && recoverErasures });
         }
-        int available = (int)Math.Floor((samples.Length - start * sampleRate + 0.000001)
-            / (BfskSequenceDecoder.BitDurationSeconds * sampleRate));
+        double origin = start * sampleRate;
+        double step = BfskSequenceDecoder.BitDurationSeconds * sampleRate;
+        int available = (int)Math.Floor((samples.Length - origin) / step);
         int maximum = useHamming ? FdmTextFrameBuilder.MaximumProtectedFrameBits : FdmTextFrameBuilder.MaximumFrameBits;
         maximum -= BfskFrameBuilder.Preamble.Length + BfskFrameBuilder.StartMarker.Length;
         int count = Math.Clamp(available, 0, maximum);
+        // El decodificador y la recepción incremental comparan el límite en muestras redondeadas.
+        if (count < maximum && Math.Round(origin + (count + 1) * step) <= samples.Length)
+            count++;
         if (count == 0)
             return new(sync, new(FdmTextReceiveState.Truncated, true, null, null, null, null,
                 "Cabecera validada; faltan los símbolos de longitud y contenido.")
