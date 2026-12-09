@@ -175,8 +175,8 @@ public partial class MainWindow
             ShowFdmReception(presented, recording);
             FinishHistoricalDiagnostics(diagnostics, recording, presented);
         }
-        catch (OperationCanceledException) { if (!closing) ReceivedFdmText.Text = "Recepción BFSK cancelada."; diagnostics.Stop("Análisis posterior cancelado."); ShowReceiverDiagnostics(diagnostics); }
-        catch (Exception ex) { if (!closing) ReceivedFdmText.Text = $"No se pudo recibir BFSK: {ex.Message}"; diagnostics.Stop("Análisis posterior detenido por error: " + ex.Message); ShowReceiverDiagnostics(diagnostics); }
+        catch (OperationCanceledException) { if (!closing) { ReceivedFdmText.Text = "Recepción BFSK cancelada."; ClearReceptionDiagnosis(ReceivedFdmText.Text); } diagnostics.Stop("Análisis posterior cancelado."); ShowReceiverDiagnostics(diagnostics); }
+        catch (Exception ex) { if (!closing) { ReceivedFdmText.Text = $"No se pudo recibir BFSK: {ex.Message}"; ClearReceptionDiagnosis(ReceivedFdmText.Text); } diagnostics.Stop("Análisis posterior detenido por error: " + ex.Message); ShowReceiverDiagnostics(diagnostics); }
         finally
         {
             historicalDetection = null;

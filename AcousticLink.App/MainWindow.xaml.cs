@@ -444,6 +444,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (ReceiverWavCalibrationConfirmed is not null) ReceiverWavCalibrationConfirmed.IsChecked = false;
         manualDiagnostics = null; manualDiagnosticsAudio = null;
         ShowReceiverDiagnostics(null);
+        ClearReceptionDiagnosis("Sin diagnóstico de la grabación seleccionada.");
+        if (AnalysisDiagnosisText is not null) AnalysisDiagnosisText.Text = "";
         presentedReception = null; presentedReceptionSource = null; presentedReceptionSamples = 0;
         LiveReceptionInspector.Clear(); ReceiverSignalMonitor.ClearReceptionActivity();
         InvalidateObservedMonitor();
@@ -948,8 +950,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ShowFdmReception(result, recording);
             FinishHistoricalDiagnostics(diagnostics, recording, result);
         }
-        catch (OperationCanceledException) { if (!closing) ReceivedFdmText.Text = "Recepción cancelada."; diagnostics.Stop("Análisis posterior cancelado."); ShowReceiverDiagnostics(diagnostics); }
-        catch (Exception ex) { if (!closing) ReceivedFdmText.Text = $"No se pudo recibir: {ex.Message}"; diagnostics.Stop("Análisis posterior detenido por error: " + ex.Message); ShowReceiverDiagnostics(diagnostics); }
+        catch (OperationCanceledException) { if (!closing) { ReceivedFdmText.Text = "Recepción cancelada."; ClearReceptionDiagnosis(ReceivedFdmText.Text); } diagnostics.Stop("Análisis posterior cancelado."); ShowReceiverDiagnostics(diagnostics); }
+        catch (Exception ex) { if (!closing) { ReceivedFdmText.Text = $"No se pudo recibir: {ex.Message}"; ClearReceptionDiagnosis(ReceivedFdmText.Text); } diagnostics.Stop("Análisis posterior detenido por error: " + ex.Message); ShowReceiverDiagnostics(diagnostics); }
         finally
         {
             historicalDetection = null;
@@ -1004,6 +1006,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ReceivedFrameExplorer.Show(result, through.HasValue);
         presentedReception = result; presentedReceptionSource = recording;
         presentedReceptionSamples = through.HasValue ? (int)Math.Round(through.Value * recording.SampleRate) : recording.GetStatus().Count;
+        UpdateReceptionDiagnosis(result, recording, presentedReceptionSamples);
         RefreshReceptionActivity();
         if (ReferenceEquals(ReceiverSignalMonitor.Data?.Signal.SourceId, recording) && ReceiverSignalMonitor.Data.Signal.Duration >= (through ?? 0)) ReceiverSignalMonitor.SetReception(result, through ?? recording.GetMetrics().DurationSeconds);
         if (ReferenceEquals(DashboardSignalMonitor.Data?.Signal.SourceId, recording) && DashboardSignalMonitor.Data.Signal.Duration >= (through ?? 0)) DashboardSignalMonitor.SetReception(result, through ?? recording.GetMetrics().DurationSeconds);
@@ -1020,6 +1023,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         bool recoverErasures = hamming && RecoverExperimentErasuresCheckBox.IsChecked == true;
         FdmAmplitudeProfile? declaredProfile = (ExperimentProfileComboBox.SelectedItem as FdmAmplitudeSetting)?.Profile;
         lastExperiment = null;
+        AnalysisDiagnosisText.Text = "";
         ExperimentDetailsText.Clear();
         ExperimentChannelAText.Text = "Sin resultado · medición en curso";
         MetricsAView.Clear("Midiendo…"); MetricsBView.Clear("Midiendo…");
@@ -1080,8 +1084,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ExperimentChannelAText.Text = ChannelSummary(result.ChannelA);
             ExperimentChannelBText.Text = ChannelSummary(result.ChannelB);
             ExperimentSummaryText.Text += $"\nMedición UTC: {result.AnalyzedAt:O}";
-            AnalysisSummaryHeadline.Text = $"Audio analizado: {result.AudioDurationSeconds:0.000} s · {result.SampleRate} Hz · " +
-                $"CRC A: {Crc(result.ChannelA)} · CRC B: {Crc(result.ChannelB)}. Referencias declaradas solo para métricas.";
+            var metrics = selected.Audio.GetMetrics();
+            var diagnosis = ReceptionDiagnosis.Describe(new(result.Synchronization, result.ChannelA.Reception, result.ChannelB.Reception),
+                false, result.SampleRate, metrics.Count, metrics.Peak, detection);
+            AnalysisSummaryHeadline.Text = diagnosis.Summary + $" · {result.AudioDurationSeconds:0.000} s de audio.";
+            AnalysisDiagnosisText.Text = DescribeDiagnosis(diagnosis) + "\n\n";
             ExperimentDetailsText.Text = result.Synchronization.Reason + "\n" + string.Join("\n\n", new[] { result.ChannelA, result.ChannelB }.Select(c =>
                 $"Canal {c.Channel}: {c.Diagnostic}\nReferencia original: {c.OriginalReferenceBits}\nReferencia transmitida: {c.TransmittedReferenceBits}\n" +
                 $"Recibidos: {c.Before?.ObservedBits ?? "no evaluables"}\nReconstruidos: {c.After?.ObservedBits ?? "no corresponde/no evaluables"}"));

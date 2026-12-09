@@ -61,11 +61,17 @@ var thread = new Thread(() =>
         Feed("Hola", "Mundo"); Wait(() => history.Count == 1);
         var monitor = (SignalMonitorView)w.FindName("ReceiverSignalMonitor");
         ((ComboBox)w.FindName("ContinuousHistoryComboBox")).SelectedIndex = 0; Wait(() => ReferenceEquals(monitor.Data?.Signal.SourceId, history[0]));
+        var outcome = (TextBlock)w.FindName("ReceptionOutcomeText");
+        var evidence = (TextBlock)w.FindName("ReceptionEvidenceText");
+        Require(outcome.Text.StartsWith("Recepción validada") && evidence.Text.Contains("Solicitud · fijo"),
+            "El histórico conserva el diagnóstico y las opciones de la sesión.");
+        string historicalEvidence = evidence.Text;
         if (args.Length > 0) Snapshot(w, System.IO.Path.Combine(args[0], "estudio-historico-sintetico.png"));
         var selected = monitor.Data;
         ((TabControl)w.FindName("MainSectionsTabs")).SelectedIndex = 1;
         Feed("Prueba", "Datos"); Wait(() => history.Count == 2);
         Require(ReferenceEquals(selected, monitor.Data) && ReferenceEquals(Field("continuousListening"), session), "Cambiar pestaña/seleccionar histórico no detiene ni reemplaza inspección");
+        Require(evidence.Text == historicalEvidence, "El audio en vivo no reemplaza la evidencia del histórico seleccionado.");
         Call("ContinuousLive_Click", w, new RoutedEventArgs());
         Feed("Hola", "Mundo"); Wait(() => history.Count == 3);
         Require(history[2].Result.ChannelA.Text == "Hola" && history[2].Id != history[0].Id, "Repetición registrada sin reiniciar escucha");

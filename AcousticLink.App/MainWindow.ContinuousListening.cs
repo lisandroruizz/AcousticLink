@@ -21,6 +21,7 @@ public partial class MainWindow
         public SymbolWindow CentralWindow = SymbolWindow.Central60;
         public TransmissionProfile TransmissionProfile;
         public AcousticCalibrationProfile? Profile;
+        public volatile DetectionSettings? DetectionSnapshot;
         public readonly record struct QueuedBlock(float[] Samples, int Rate, long EnqueuedAt);
         public sealed class Timing
         {
@@ -66,6 +67,7 @@ public partial class MainWindow
     private sealed record ContinuousUpdate(CarrierEnergyMap Map, LiveFdmReception? Reception, long Processed, long ReceptionCount);
     private ListeningSession? continuousListening;
     private readonly ObservableCollection<ContinuousReception> continuousHistory = [];
+    private DetectionSettings? continuousHistoryDetection;
     private bool continuousHistorySelected;
     private bool continuousSegmentRetained;
     private string continuousLastError = "";
@@ -111,6 +113,8 @@ public partial class MainWindow
         continuousListening = session;
         ShowReceiverDiagnostics(session.Diagnostics);
         continuousHistory.Clear(); continuousHistorySelected = false;
+        continuousHistoryDetection = null;
+        ClearReceptionDiagnosis("Escucha en curso · esperando muestras.");
         bool hamming = UseHammingReceiveCheckBox.IsChecked == true, erasures = RecoverReceiveErasuresCheckBox.IsChecked == true;
         ContinuousStatusText.Text = $"ESCUCHA CONTINUA {(session.IsBfsk ? "BFSK" : "FDM")} · abriendo micrófono…";
         ReceptionAView.Clear("Escucha automática · buscando cabecera A");
@@ -196,6 +200,7 @@ public partial class MainWindow
                 {
                     var settings = new DetectionSettings(session.DetectionMode, session.Profile, CalibrationOrigin.Microphone,
                         CaptureIdentity(capture.DeviceId, capture.FormatDescription), session.CentralWindow, session.TransmissionProfile);
+                    session.DetectionSnapshot = settings;
                     session.Diagnostics?.Note("Detector de sesión", settings.Status(block.Rate, session.IsBfsk));
                     session.Receiver = session.IsBfsk ? new ContinuousBfskReceiver(block.Rate, hamming, erasures, session.Id,
                             detector: new BfskToneDetector(settings: settings))
@@ -290,6 +295,7 @@ public partial class MainWindow
     {
         if (closing || session.Stopping || !ReferenceEquals(continuousListening, session)) return;
         var map = update.Map; var snapshot = update.Reception;
+        continuousHistoryDetection = session.DetectionSnapshot;
         AddContinuousHistory(entries);
         ShowReceiverDiagnostics(session.Diagnostics);
         string last = continuousHistory.LastOrDefault()?.Label ?? "sin recepciones";
@@ -300,6 +306,13 @@ public partial class MainWindow
         LiveReceptionInspector.Show(activity);
         if (!continuousHistorySelected)
         {
+            if (entries.LastOrDefault() is { } completed)
+                DescribeContinuousReception(completed.Result, completed.IsBfsk, completed.SampleRate, completed.Samples.Length,
+                    null, final: true);
+            else if (snapshot is { } current &&
+                (current.Result.ChannelA.HeaderValid || current.Result.ChannelB.HeaderValid || continuousHistory.Count == 0))
+                DescribeContinuousReception(current.ObservedResult, session.IsBfsk, map.Signal.SampleRate, current.SampleCount,
+                    map.Signal.Samples.Length == current.SampleCount ? (float)map.Peak : null, current.IsFinal);
             bool sameSegment = ReferenceEquals(ReceiverSignalMonitor.Data?.Signal.SourceId, map.Signal.SourceId);
             // Una inspección pausada conserva sus muestras y trazas al rotar el buffer.
             if (sameSegment || !ReceiverSignalMonitor.IsLive || ReceiverSignalMonitor.FollowingCapture)
@@ -314,7 +327,6 @@ public partial class MainWindow
             {
                 ReceptionAView.Show(shown.ChannelA, shown.Synchronization, "A");
                 ReceptionBView.Show(shown.ChannelB, shown.Synchronization, "B");
-                if (session.IsBfsk) ReceivedFdmText.Text = DescribeBfskReception(shown.ChannelA, shown.Synchronization.Reason);
             }
         }
         if (continuousHistorySelected) ContinuousStatusText.Text += " · inspección histórica retenida";
@@ -343,6 +355,7 @@ public partial class MainWindow
         { InvalidateWalkthrough("No hay recepción histórica seleccionada."); return; }
         InvalidateWalkthrough("Cambió la recepción histórica seleccionada. Prepará un recorrido nuevo.");
         continuousHistorySelected = true;
+        ClearReceptionDiagnosis($"Abriendo el resultado histórico #{entry.Id}…");
         RefreshCapture();
         try
         {
@@ -356,21 +369,37 @@ public partial class MainWindow
             ReceiverSignalMonitor.SetReceptionActivity(activity);
             if (continuousListening is null) LiveReceptionInspector.Show(activity);
             ReceivedWaveform.SetData(map.Overview.ToArray(), map.Signal.Duration);
+            DescribeContinuousReception(entry.Result, entry.IsBfsk, entry.SampleRate, entry.Samples.Length, (float)map.Peak, final: true);
             WaveformInfoText.Text = $"Histórico #{entry.Id} · {map.Signal.Duration:0.00} s · {entry.SampleRate} Hz";
             ReceivedFrameExplorer.Show(entry.Result);
             ReceptionAView.Show(entry.Result.ChannelA, entry.Result.Synchronization, "A"); ReceptionBView.Show(entry.Result.ChannelB, entry.Result.Synchronization, "B");
-            if (entry.IsBfsk) ReceivedFdmText.Text = $"Histórico #{entry.Id} · " +
-                DescribeBfskReception(entry.Result.ChannelA, entry.Result.Synchronization.Reason);
         }
-        catch (Exception ex) { if (!closing && ReferenceEquals(ContinuousHistoryComboBox.SelectedItem, entry)) ContinuousStatusText.Text = $"Histórico no disponible: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            if (closing || !ReferenceEquals(ContinuousHistoryComboBox.SelectedItem, entry)) return;
+            ContinuousStatusText.Text = $"Histórico no disponible: {ex.Message}";
+            ClearReceptionDiagnosis(ContinuousStatusText.Text);
+        }
     }
+
+    private void DescribeContinuousReception(FdmTextReceiveResult result, bool bfsk, int rate, int count, float? peak, bool final)
+    {
+        PresentReceptionDiagnosis(result, bfsk, rate, count, peak, continuousHistoryDetection, final);
+        ReceivedFdmText.Text = bfsk ? DescribeBfskReception(result.ChannelA, result.Synchronization.Reason)
+            : $"{result.Synchronization.Reason}\nA · {result.ChannelA.Reason}\nB · {result.ChannelB.Reason}";
+    }
+
     private void ContinuousLive_Click(object sender, RoutedEventArgs e)
     {
         InvalidateWalkthrough("Volviendo al audio en vivo. Seleccioná una recepción para inspeccionarla.");
         ContinuousHistoryComboBox.SelectedIndex = -1; continuousHistorySelected = false;
         ApplyReceptionModeVisual(IsBfskReceive);
         if (continuousListening is null) { InvalidateAudioAnalysis(); RefreshCapture(); }
-        else ReceiverSignalMonitor.Clear("Volviendo a muestras nuevas del micrófono…");
+        else
+        {
+            ReceiverSignalMonitor.Clear("Volviendo a muestras nuevas del micrófono…");
+            ClearReceptionDiagnosis("Escucha en curso · esperando una nueva observación.");
+        }
     }
     private async void SaveContinuousSegment_Click(object sender, RoutedEventArgs e)
     {
@@ -418,6 +447,7 @@ public partial class MainWindow
         finally
         {
             await session.Worker;
+            continuousHistoryDetection = session.DetectionSnapshot;
             AddContinuousHistory(session.Completed.ToArray());
             // Incluye también el bloque retirado de la cola que se interrumpió durante Append.
             Interlocked.Add(ref session.DiscardedOnStop, Math.Max(0, session.AcceptedSamples - session.ConsumedSamples));
@@ -450,7 +480,14 @@ public partial class MainWindow
                     LiveReceptionInspector.Show(activity); ReceiverSignalMonitor.SetReceptionActivity(activity);
                 }
                 if (!continuousHistorySelected && continuousHistory.LastOrDefault() is { } lastEntry)
-                { ReceptionAView.Show(lastEntry.Result.ChannelA, lastEntry.Result.Synchronization, "A"); ReceptionBView.Show(lastEntry.Result.ChannelB, lastEntry.Result.Synchronization, "B"); }
+                {
+                    ReceptionAView.Show(lastEntry.Result.ChannelA, lastEntry.Result.Synchronization, "A");
+                    ReceptionBView.Show(lastEntry.Result.ChannelB, lastEntry.Result.Synchronization, "B");
+                    DescribeContinuousReception(lastEntry.Result, lastEntry.IsBfsk, lastEntry.SampleRate, lastEntry.Samples.Length,
+                        null, final: true);
+                }
+                else if (!continuousHistorySelected)
+                    ClearReceptionDiagnosis("Escucha detenida · sin resultados finalizados.");
                 if (!continuousHistorySelected && ReceiverSignalMonitor.Data is { } last) ReceiverSignalMonitor.FinishLive(last);
                 if (DashboardSignalMonitor.Data is { } dashboard && dashboard.Signal.Origin == MonitorSignalOrigin.Microphone) DashboardSignalMonitor.FinishLive(dashboard);
                 RefreshCapture();

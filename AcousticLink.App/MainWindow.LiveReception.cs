@@ -92,6 +92,7 @@ public partial class MainWindow
             if (!closing && ReferenceEquals(liveReception, session))
             {
                 session.Finished = true; LiveReceptionStatusText.Text = $"Recepción detenida por error: {ex.Message}";
+                ClearReceptionDiagnosis(LiveReceptionStatusText.Text);
                 manualDiagnostics?.Note("Decodificación detenida", ex.Message);
                 RefreshReceptionActivity();
                 CancelReceiveFdmTextButton.IsEnabled = false;
@@ -117,6 +118,7 @@ public partial class MainWindow
         else
         {
             ReceivedFdmText.Text = LiveReceptionStatusText.Text;
+            ClearReceptionDiagnosis(LiveReceptionStatusText.Text);
             ReceptionAView.Clear(LiveReceptionStatusText.Text); ReceptionBView.Clear(LiveReceptionStatusText.Text);
         }
         CancelReceiveFdmTextButton.IsEnabled = false;

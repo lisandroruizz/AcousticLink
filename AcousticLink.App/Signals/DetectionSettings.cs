@@ -59,7 +59,7 @@ public sealed class DetectionSettings
             CalibrationOrigin.Simulation => "simulación",
             _ => "sin perfil"
         };
-        string? mismatch = incompatibility ?? (rate != Profile?.SampleRate ? "frecuencia de muestreo distinta" : null);
+        string? mismatch = MismatchAt(rate);
         if (mismatch is not null) return $"Detector fijo · {origin} · {mismatch}";
         string Pair(AdaptiveCarrierPair? central, AdaptiveCarrierPair? full)
         {
@@ -78,6 +78,19 @@ public sealed class DetectionSettings
         string b = singleChannel ? "" : $" · B {Pair(centralB, fullB)}";
         return $"{origin} · A {a}{b}";
     }
+
+    internal string? CalibrationIssue(int rate, bool singleChannel)
+    {
+        if (Mode == DetectionMode.Fixed) return null;
+        if (MismatchAt(rate) is { } mismatch) return mismatch;
+        bool Limited(AdaptiveCarrierPair? pair) => pair is null || pair.Value.Mode != Mode ||
+            pair.Value.Block0 || pair.Value.Block1;
+        return Limited(centralA) || Limited(fullA) || !singleChannel && (Limited(centralB) || Limited(fullB))
+            ? "perfil limitado en al menos un canal o una ventana" : null;
+    }
+
+    private string? MismatchAt(int rate) =>
+        incompatibility ?? (rate != Profile?.SampleRate ? "frecuencia de muestreo distinta" : null);
 
     internal AdaptiveCarrierPair? For(ToneWindow window)
     {
