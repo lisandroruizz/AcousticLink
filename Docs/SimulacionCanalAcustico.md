@@ -101,6 +101,20 @@ Los casos ideales y los modelos matemáticos de `VerifyAcousticChannel` y `Verif
 
 La matriz es una muestra digital acotada. La acústica real incorpora directividad, respuesta dependiente de posición, control automático de ganancia, múltiples trayectorias, no linealidades y ruidos que requieren mediciones. Quedan pendientes los ensayos entre dispositivos con captura WAV y ajustes registrados en ambiente controlado y en el aula.
 
+## Calibración adaptativa en simulación
+
+El selector de detector permite usar el modo fijo, adaptativo de ruido o adaptativo completo. La comparación de detectores conserva el criterio de sincronización seleccionado. Por semilla y configuración genera un solo búfer degradado y entrega ese búfer a los tres receptores. La pantalla identifica el detector solicitado y el modo que pudo aplicarse con el perfil. El modo fijo y la sincronización Referencia son los valores iniciales.
+
+El simulador obtiene las estadísticas de ruido de cuatro segundos sin emisión. Para medir respuesta usa la secuencia de Calibración de tonos de 0,8 s y pausas de 0,2 s. El canal conserva atenuación, respuesta por frecuencia, reverberación, tonos ambientales e impulsos aleatorios según corresponda a cada observación. La grabación de tonos conserva al menos 200 ms de margen inicial y final. La estimación localiza la secuencia a partir de las muestras. Los impulsos limitados a cabecera o datos requieren la transmisión de evaluación y se omiten en las observaciones de calibración.
+
+Las semillas de observación ambiental y de tonos se derivan de la semilla de evaluación con máscaras XOR diferentes. En SNR objetivo, el sintetizador usa la potencia de la ruta lineal en la ventana de evaluación para derivar un RMS ambiental absoluto e igualar el nivel de ruido en las tres observaciones. En un control sin señal con SNR objetivo se toma como referencia el RMS nominal del tono de amplitud 0,15. La configuración exportada de ese control registra el RMS fijo utilizado. El estimador recibe solo muestras observadas. El receptor recibe el perfil estimado y el búfer degradado. Los bits y el origen real se consultan después para calcular métricas y explicar diferencias.
+
+La fuente WAV circular sigue disponible para el detector fijo. Las comparaciones adaptativas usan ruido blanco, murmullo sintético o silencio. Repetir un WAV corto puede entregar las mismas muestras de ruido durante la calibración y la evaluación. La calibración por importación de WAV se realiza en la pantalla Calibración con observaciones propias.
+
+El ensayo permite simular atenuación selectiva alrededor de una frecuencia con el mismo biquad paramétrico de la respuesta por bandas y un factor de calidad de 12. También incluye controles de alternancia sin marcador de trama y perfiles generados antes de un cambio de ambiente. Si se recortan las muestras mediante un límite artificial bajo, la estimación de saturación de escala completa puede pasar por alto ese recorte.
+
+Las exportaciones adaptativas de Simulación incluyen el modo, estado efectivo del detector, semillas de calibración, RMS ambiental de generación, tiempo de calibración y estadísticas estimadas por ventana y portadora. La BER y la cobertura usan decisiones del mismo detector que procesó la trama. El JSON de configuración permite repetir el experimento a partir de sus parámetros y semillas. Los controles sin trama, la atenuación selectiva y los entornos de calibración distintos de la evaluación se ejecutan mediante la API experimental. El CSV histórico de referencia conserva sus columnas. Los escenarios, denominadores y resultados de la Etapa 5 se documentan en [Calibración adaptativa](CalibracionAdaptativa.md).
+
 ## Verificación de la Etapa 2
 
 - Compilación de `AcousticLink.slnx` con SDK .NET 10 y `-p:NuGetAudit=false`, con cero advertencias y cero errores.

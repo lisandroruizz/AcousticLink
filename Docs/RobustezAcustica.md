@@ -2,6 +2,8 @@
 
 La [Etapa 4](SincronizacionAvanzada.md) agrega adquisición avanzada seleccionable sobre las reglas de cabecera de esta etapa. El caso histórico de reverberación se recupera digitalmente con un origen efectivo de 57 ms. La causa del incidente físico en el aula sigue abierta.
 
+La [Etapa 5](CalibracionAdaptativa.md) permite comparar el detector fijo con dos modos calibrados por portadora sobre el mismo audio. Las reglas de aceptación de esta etapa se mantienen y los modos adaptativos requieren selección explícita.
+
 ## Observación e hipótesis
 
 En un ensayo anterior entre dos equipos se recuperaron «Hola» y «Mundo» simultáneamente. En otro, con dos notebooks sobre mesas contiguas en un aula con 8–10 personas y murmullo bajo, el receptor no estableció sincronización. Faltan WAV, mediciones de SNR y trazas de ese segundo ensayo. Siguen abiertas las hipótesis de nivel de emisión bajo, ruido, símbolos inconclusos, respuesta desigual por banda, reverberación y procesamiento de audio en los dispositivos o Windows.

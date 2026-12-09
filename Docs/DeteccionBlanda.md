@@ -2,6 +2,8 @@
 
 La [Etapa 4](SincronizacionAvanzada.md) reutiliza la evidencia por símbolo para correlacionar el preámbulo completo y abrir refinamiento aunque el primer marcador sea inconcluso. La comparación histórica entre Referencia y Blando sigue disponible. Los resultados de este documento corresponden a la Etapa 3.
 
+La [Etapa 5](CalibracionAdaptativa.md) permite aportar evidencia ajustada a partir de mediciones por portadora. La evidencia cruda sigue disponible junto con el contraste activo y la decisión fija de referencia.
+
 ## Auditoría previa
 
 Goertzel evalúa la frecuencia nominal exacta con la tasa de la ventana, sin aproximarla a un bin. El detector comprueba que todas las muestras sean finitas, resta su media y usa una ventana rectangular. La energía de cada portadora es `2·|X(f)|²/N²`. Un seno de amplitud A produce aproximadamente A²/2. La escala compensa N. La fuga espectral y la mezcla de símbolos siguen dependiendo de la duración y los bordes de la ventana.

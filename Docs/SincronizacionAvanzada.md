@@ -2,6 +2,8 @@
 
 La Etapa 4 parte de `2d7adcb54f8a5329acc1b0101d52e713a04eb930` en `feature/soft-symbol-detection`. Los datos históricos se conservan en [Detección blanda](DeteccionBlanda.md) y [Simulación de canal](SimulacionCanalAcustico.md).
 
+La [Etapa 5](CalibracionAdaptativa.md) permite usar la correlación con evidencia adaptativa. Las reglas de cabecera y los criterios de independencia temporal se mantienen. Los resultados de este documento corresponden al detector fijo.
+
 ## Defecto y auditoría
 
 En la reverberación histórica con «Hola» y «Mundo», el simulador inicia la emisión a 37 ms. Con el origen impuesto en 37 ms, ambos canales tienen energía, siete decisiones inconclusas en el preámbulo y un marcador inconcluso. El barrido diagnóstico anterior halló ambas cabeceras exactas y ambos CRC válidos a 57 ms. Los 20 ms de diferencia indican una posición efectiva favorable de las ventanas bajo esas trayectorias simuladas. La causa de la pérdida en el aula real sigue abierta porque faltan WAV y mediciones del montaje.

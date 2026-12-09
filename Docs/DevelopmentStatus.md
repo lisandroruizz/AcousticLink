@@ -1,5 +1,15 @@
 # Estado de desarrollo de AcousticLink
 
+## Calibración acústica adaptativa · Etapa 5
+
+Rama `feature/adaptive-calibration` desde `c79de6e`, cierre de Sincronización avanzada.
+
+- [Calibración adaptativa](CalibracionAdaptativa.md) estima ruido por portadora para ventanas de 60 y 100 ms y respuesta relativa a la secuencia de tonos existente. El perfil se puede aplicar explícitamente en Calibración. Receptor congela la configuración por sesión y muestra compatibilidad y modo efectivo por canal.
+- Avanzado con detector Completo validó 112 mensajes frente a 103 en Fijo y Ruido en 82 transmisiones pareadas. En las 23 transmisiones históricas de Aula, Completo sincronizó A/B en 11/10 y validó 3/2 con Potenciado y Hamming. Las ocho transmisiones con semillas reservadas añadieron sincronizaciones y conservaron la cantidad de mensajes válidos.
+- Veinte controles por modo, equivalentes a 160 s, dejaron cero cabeceras aceptadas y cero falsas validaciones. Fijo regeneró el CSV de Etapa 2 con el mismo SHA-256 y las filas de Etapas 3 y 4 coincidieron al excluir tiempo y memoria.
+- Aprobaron los 57 checks del inventario anterior y `VerifyAdaptiveCalibration`. Las cuatro variantes de escucha a 5 ms con Fijo o Completo, con y sin carga concurrente de Comparación, terminaron con cero bloques rechazados. La revisión WPF empleó renders digitales de 1366 × 768, 1093 × 614 y 820 × 600.
+- Detector Fijo y sincronizador Referencia siguen como valores iniciales. Los modos adaptativos son experimentales. Los resultados proceden de señales digitales y WAV sintéticos. La validación acústica física y la causa del incidente del aula siguen pendientes.
+
 ## Sincronización avanzada FDM · Etapa 4 · 09-12-2026
 
 Rama `feature/advanced-synchronization` desde `2d7adcb`, cierre de Detección blanda.

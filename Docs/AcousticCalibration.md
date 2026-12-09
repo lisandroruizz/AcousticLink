@@ -1,5 +1,7 @@
 # Calibración acústica asistida
 
+Este documento describe la herramienta diagnóstica original. La [Etapa 5](CalibracionAdaptativa.md) amplía la misma pantalla con perfiles por portadora que Receptor puede aplicar de forma explícita.
+
 ## Propósito y uso entre dos equipos
 
 **Calibración acústica** es una quinta sección principal, independiente de Emisor, Receptor y Análisis. Caracteriza una referencia de ruido y una secuencia conocida. No modifica frecuencias, detectores, umbrales de recepción, Hamming, sincronización ni CRC. Una secuencia localizada tampoco demuestra recepción de mensajes.
