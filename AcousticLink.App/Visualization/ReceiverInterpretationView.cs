@@ -53,6 +53,23 @@ public sealed class ReceiverInterpretationView : UserControl
     public event Action<ReceiverObservation?>? ObservationUpdated;
     public event Action<double>? TimeSelected;
     private static string StateName(Hamming74TraceState state) => state switch { Hamming74TraceState.Unchanged => "Sin cambios", Hamming74TraceState.BitFlipped => "Inversión intentada", Hamming74TraceState.ErasuresRecovered => "Borrados recuperados", Hamming74TraceState.Unrecoverable => "Irrecuperable", _ => "Incompleta" };
+    private static string DescribeBlockProgress(FdmTextChannelResult? result)
+    {
+        if (result?.HeaderValid != true || result.Block is not { } block)
+            return "Sin bloque sincronizado · seleccioná un símbolo validado o ejecutá Recibir mensajes.";
+        int received = block.Symbols.Count;
+        if (result.ByteLength is not int length)
+        {
+            int missing = (result.UsesHamming ? 14 : 8) - received;
+            return missing > 0 ? $"{received} bits recibidos · faltan {missing} bits del campo longitud"
+                : $"{received} bits recibidos · longitud sin recuperar";
+        }
+        int expected = (1 + length + MessageCodec.CrcBytes) * 8;
+        if (result.UsesHamming) expected = expected / 4 * 7;
+        int remaining = expected - received;
+        return remaining > 0 ? $"{received} bits recibidos · bloque pendiente, faltan {remaining} bits"
+            : $"{received} bits recibidos · bloque completo";
+    }
     private sealed record WordChoice(Hamming74WordTrace Trace) { public string Label => $"Palabra {Trace.WordIndex + 1} · {StateName(Trace.State)}"; }
     public ReceiverInterpretationView()
     {
@@ -317,7 +334,14 @@ public sealed class ReceiverInterpretationView : UserControl
                 decoded.Text = word.DataBits is null ? "Nibble no recuperado" : $"Nibble decodificado: {word.DataBits}";
                 position.Text += $"\nPalabra {word.WordIndex + 1} · posición {Selection!.BlockBitIndex!.Value % 7 + 1}/7\n{field.Text} · byte del bloque {word.WordIndex / 2 + 1}, nibble {(word.WordIndex % 2 == 0 ? "alto" : "bajo")} (MSB-first)";
             }
-            else { wordInfo.Text = Selection?.Trace is not null && Selection.BlockBitIndex is null ? "Cabecera: no está protegida por Hamming" : result?.UsesHamming == true ? "Sin traza Hamming para esta posición; puede limitarse al campo de longitud." : "Hamming no aplicado"; decoded.Text = result?.HeaderValid == true && result?.Block is { } pendingBlock ? $"{pendingBlock.Symbols.Count} bits recibidos · {(result.ByteLength is null ? $"longitud pendiente: faltan {Math.Max(0, (result.UsesHamming ? 14 : 8) - pendingBlock.Symbols.Count)} bits para reunir el campo" : $"bloque pendiente: faltan {Math.Max(0, (result.UsesHamming ? (8 + result.ByteLength.Value * 8 + 32) / 4 * 7 : 8 + result.ByteLength.Value * 8 + 32) - pendingBlock.Symbols.Count)} bits")}" : "Sin bloque sincronizado · seleccione un símbolo validado o ejecute Recibir mensajes."; }
+            else
+            {
+                wordInfo.Text = Selection?.Trace is not null && Selection.BlockBitIndex is null
+                    ? "Cabecera: no está protegida por Hamming"
+                    : result?.UsesHamming == true ? "Sin traza Hamming para esta posición. Puede limitarse al campo de longitud."
+                        : "Hamming no aplicado";
+                decoded.Text = DescribeBlockProgress(result);
+            }
             if (word is null && result?.UsesHamming == true && Selection?.BlockBitIndex is int pendingIndex && result.Block is { } partial)
             {
                 int first = pendingIndex / 7 * 7, receivedCount = Math.Min(7, partial.Symbols.Count - first);
@@ -365,7 +389,7 @@ public sealed class ReceiverInterpretationView : UserControl
             crc.Text = $"CRC: {(result?.CrcValid == true ? "Válido" : result?.CrcValid == false ? "Inválido" : "No comprobado")}";
             crc.Foreground = result?.CrcValid == true ? Brushes.LightGreen : result?.CrcValid == false ? Brushes.Salmon : Brushes.Khaki;
             message.Text = result?.State == FdmTextReceiveState.Valid && result.CrcValid == true ? result.Text : "Sin texto validado";
-            flowValues[0].Text = count > 0 ? $"{count} muestras reales" : "No disponible";
+            flowValues[0].Text = count > 0 ? $"{count} muestras seleccionadas" : "No disponible";
             flowValues[1].Text = d is null ? "No disponible" : $"E0 {d.Energy0:G3} · E1 {d.Energy1:G3}";
             flowValues[2].Text = d is null ? "No disponible" : $"Recibido: {d.Bit?.ToString() ?? "?"}";
             flowValues[3].Text = result?.UsesHamming != true ? "No aplicado" : word is null ? "Traza no disponible" : StateName(word.State);

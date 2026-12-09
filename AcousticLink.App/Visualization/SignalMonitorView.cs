@@ -433,15 +433,29 @@ public sealed class SignalMonitorView : UserControl
         {
             double w = Math.Max(1, ActualWidth - Left - 14), h = Math.Max(1, ActualHeight - Top - 28);
             dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(11, 21, 37)), null, new Rect(RenderSize));
-            void Label(string value, double x, double y, Brush? brush = null) => dc.DrawText(new FormattedText(value,
+            FormattedText Caption(string value, Brush? brush = null) => new(value,
                 CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, brush ?? Brushes.LightGray,
-                VisualTreeHelper.GetDpi(this).PixelsPerDip), new Point(x, y));
+                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            void Label(string value, double x, double y, Brush? brush = null) => dc.DrawText(Caption(value, brush), new Point(x, y));
             Label(energy ? owner.SingleChannel ? "Energía BFSK · 1200 / 1900 Hz" : "Energía de cuatro portadoras · A azul / B naranja" : "Amplitud digital · escala solo visual, muestras sin modificar", Left, 2);
             if (owner.map is not { } map) { Label("Sin señal disponible", Left, Top + 20); return; }
             if (energy && map.Windows.Count == 0) Label("Capturando: mapa de energía disponible al finalizar", Left, Top + 8);
-            Label($"{owner.start:0.######} s", Left, Top + h + 6);
-            Label($"{owner.end:0.######} s", Math.Max(Left, ActualWidth - 108), Top + h + 6);
-            for (int tick = 1; tick < 4; tick++) Label($"{owner.start + (owner.end - owner.start) * tick / 4:0.####} s", Left + w * tick / 4 - 15, Top + h + 6);
+            const double labelSpacing = 8;
+            double labelY = Top + h + 6;
+            var startLabel = Caption($"{owner.start:0.######} s");
+            var endLabel = Caption($"{owner.end:0.######} s");
+            double previousEnd = Left + startLabel.Width;
+            double endX = ActualWidth - 4 - endLabel.Width;
+            dc.DrawText(startLabel, new Point(Left, labelY));
+            if (endX >= previousEnd + labelSpacing) dc.DrawText(endLabel, new Point(endX, labelY));
+            for (int tick = 1; tick < 4; tick++)
+            {
+                var label = Caption($"{owner.start + (owner.end - owner.start) * tick / 4:0.####} s");
+                double x = Left + w * tick / 4 - label.Width / 2;
+                if (x < previousEnd + labelSpacing || x + label.Width + labelSpacing > endX) continue;
+                dc.DrawText(label, new Point(x, labelY));
+                previousEnd = x + label.Width;
+            }
             double X(double t) => Left + (t - owner.start) / (owner.end - owner.start) * w;
             dc.PushClip(new RectangleGeometry(new Rect(Left, Top, w, h)));
             if (energy && map.Windows.Count > 0)

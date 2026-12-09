@@ -200,6 +200,9 @@ var thread = new Thread(() =>
                 lab.Selection?.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull &&
                 ((TextBlock)typeof(ReceiverInterpretationView).GetField("criteria", flags)!.GetValue(lab)!).Text.Contains("Piso de ruido estimado"),
                 "WAV recibido y símbolo real inspeccionado con evidencia adaptativa");
+            Require(((TextBlock)typeof(ReceiverInterpretationView).GetField("decoded", flags)!.GetValue(lab)!).Text.Contains("bloque completo") &&
+                ((TextBlock[])typeof(ReceiverInterpretationView).GetField("flowValues", flags)!.GetValue(lab)!)[0].Text.Contains("muestras seleccionadas"),
+                "Inspector distingue las muestras del audio y el bloque completo");
             foreach (var (width, height) in new[] { (1366, 768), (1093, 614), (820, 600) })
             {
                 window.Width = width; window.Height = height;
