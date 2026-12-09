@@ -49,6 +49,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ExperimentProfileComboBox.Items.Add("No informado / desconocido");
         foreach (var profile in FdmAmplitudeProfiles.All) ExperimentProfileComboBox.Items.Add(profile);
         ExperimentProfileComboBox.SelectedIndex = 0;
+        InitializeReceptionPresets();
         UpdateFramePreview();
         UpdateFdmSequencesInfo();
         UpdateFdmFramesInfo();
@@ -359,6 +360,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         CalibrationEmitButton.IsEnabled = enabled && !calibrationBusy && !calibrationEmitting;
         FdmProfileComboBox.IsEnabled = enabled;
         TransmitTimingCombo.IsEnabled = enabled;
+        RefreshTransmitPreset();
         Bit0Button.IsEnabled = enabled;
         Bit1Button.IsEnabled = enabled;
         BitSequenceTextBox.IsEnabled = enabled;
@@ -518,9 +520,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         bool differentModes = UseHammingReceiveCheckBox.IsChecked != ExperimentHammingCheckBox.IsChecked ||
             (UseHammingReceiveCheckBox.IsChecked == true && ExperimentHammingCheckBox.IsChecked == true &&
              RecoverReceiveErasuresCheckBox.IsChecked != RecoverExperimentErasuresCheckBox.IsChecked);
-        AnalysisConfigurationWarning.Text = differentModes
-            ? "ADVERTENCIA: Receptor y mediciones tienen modalidades distintas. No se cambian automáticamente."
-            : "Receptor y mediciones: modalidades coincidentes, opciones independientes.";
+        AnalysisConfigurationWarning.Text = "Análisis usa el perfil temporal y la sincronización del Receptor, con detector Fijo." +
+            (differentModes ? " Revisá Hamming y recuperación, que difieren de los ajustes del Receptor." : "");
+        AnalysisConfigurationWarning.Foreground = (System.Windows.Media.Brush)FindResource(differentModes ? "WarningBrush" : "MutedBrush");
         if (!continuousSegmentRetained && !continuousHistorySelected && continuousListening is null && !capture.IsRecording && !captureBusy && recording is not null && !ReferenceEquals(waveformAudio, recording))
             _ = UpdateWaveformAsync(recording);
         var metrics = recording?.GetStatus() ?? (Count: 0, Peak: 0f);
@@ -1076,7 +1078,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 }
                 return summary;
             }
-            ExperimentSummaryText.Text = $"Origen analizado: {result.AudioSource}\nTransmisión FDM: {detection.Timing.Label}\nPerfil de amplitud declarado: " +
+            string combination = DeclaredMeasurementPreset(detection, criterion, declaredProfile, hamming, recoverErasures);
+            ExperimentSummaryText.Text = $"Origen analizado: {result.AudioSource}\nConfiguración medida: {combination}\nTransmisión FDM: {detection.Timing.Label}\nPerfil de amplitud declarado: " +
                 (result.DeclaredAmplitudeProfile.HasValue ? FdmAmplitudeProfiles.Get(result.DeclaredAmplitudeProfile.Value).Label : "no informado") +
                 $"\n{result.SampleRate} Hz · {result.AudioDurationSeconds:0.000} s · " +
                 (result.UsesHamming ? $"recuperación de borrados {(result.ErasureRecoveryEnabled ? "habilitada" : "deshabilitada")} · " : "") +

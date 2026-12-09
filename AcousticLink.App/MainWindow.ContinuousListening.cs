@@ -111,6 +111,7 @@ public partial class MainWindow
         session.Diagnostics = new(session.IsBfsk ? "BFSK" : "FDM", "Micrófono · escucha continua", true,
             session.IsBfsk, sessionId: session.Id);
         continuousListening = session;
+        RefreshDetectorControls();
         ShowReceiverDiagnostics(session.Diagnostics);
         continuousHistory.Clear(); continuousHistorySelected = false;
         continuousHistoryDetection = null;

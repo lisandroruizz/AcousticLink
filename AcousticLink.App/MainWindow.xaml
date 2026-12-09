@@ -144,6 +144,13 @@
                         <TextBlock Text="01  MODALIDAD" Style="{StaticResource TransmitterEyebrow}"/>
                         <ComboBox x:Name="TransmitModeComboBox" SelectedIndex="1" HorizontalAlignment="Stretch" SelectionChanged="TransmitMode_Changed" Margin="0,4,0,6"><ComboBoxItem Content="BFSK — Un canal"/><ComboBoxItem Content="FDM — Dos canales"/></ComboBox>
                         <TextBlock x:Name="TransmitModeDescription" Text="Dos mensajes en canales simultáneos" Style="{StaticResource Caption}"/>
+                        <StackPanel x:Name="TransmitPresetPanel" Margin="0,8,0,0">
+                          <TextBlock Text="Configuración preestablecida FDM" Margin="0,0,0,3"/>
+                          <ComboBox x:Name="TransmitPresetCombo" Style="{StaticResource InspectorSelector}"
+                                    AutomationProperties.Name="Configuración preestablecida de Emisor"
+                                    ToolTip="Aplica las opciones del Emisor. Los modos de robustez son experimentales."/>
+                          <TextBlock x:Name="TransmitPresetSummary" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
                       </StackPanel></Border>
                       <Border Style="{StaticResource TransmitterStudioPanel}"><StackPanel>
                         <TextBlock Text="02  MENSAJES" Style="{StaticResource TransmitterEyebrow}"/>
@@ -167,19 +174,22 @@
                     <StackPanel x:Name="TransmitDetailsPanel" Grid.Column="2">
                       <Border Style="{StaticResource TransmitterStudioPanel}"><StackPanel>
                         <TextBlock x:Name="TransmitConfigurationTitle" Text="CONFIGURACIÓN FDM" Style="{StaticResource TransmitterEyebrow}"/>
-                        <StackPanel x:Name="FdmProfilePanel" Margin="0,0,0,12">
+                        <Expander x:Name="TransmitLinkOptions" Header="Parámetros compartidos" Margin="0,0,0,6"><StackPanel>
+                          <TextBlock Text="La modalidad, la duración y Hamming deben coincidir en ambos equipos." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                          <StackPanel x:Name="TransmitTimingPanel">
                           <TextBlock Text="Perfil de transmisión FDM" Margin="0,0,0,2"/>
                           <ComboBox x:Name="TransmitTimingCombo" SelectedIndex="0" Style="{StaticResource InspectorSelector}"
                                     AutomationProperties.Name="Perfil de transmisión FDM" SelectionChanged="TransmitTiming_Changed">
                             <ComboBoxItem Content="Estándar · 100 ms"/><ComboBoxItem Content="Robusto · 200 ms"/>
                           </ComboBox>
-                          <TextBlock Text="Elegí el mismo perfil en Emisor y Receptor." Style="{StaticResource Caption}" Margin="0,4,0,8"/>
+                          </StackPanel>
+                          <ui:ToggleSwitch x:Name="UseHammingTransmitCheckBox" Content="Usar Hamming (7,4)" IsChecked="False" Checked="HammingTransmit_Changed" Unchecked="HammingTransmit_Changed" Margin="0,4"/>
+                        </StackPanel></Expander>
+                        <Expander x:Name="FdmProfilePanel" Header="Amplitud del emisor"><StackPanel Margin="0,4,0,0">
                           <TextBlock Text="Amplitud digital por canal" Margin="0,0,0,4"/>
                           <ComboBox x:Name="FdmProfileComboBox" Style="{StaticResource InspectorSelector}" SelectionChanged="WalkthroughProfile_Changed"/>
                           <TextBlock x:Name="FdmProfileHint" Text="Los perfiles reforzados aumentan el nivel digital. Si el parlante o el micrófono distorsionan, reducí el volumen o elegí un perfil menor." Style="{StaticResource Caption}" Margin="0,6,0,0"/>
-                        </StackPanel>
-                        <ui:ToggleSwitch x:Name="UseHammingTransmitCheckBox" Content="Usar Hamming (7,4)" IsChecked="False" Checked="HammingTransmit_Changed" Unchecked="HammingTransmit_Changed"/>
-                        <TextBlock Text="Hamming corrige ciertos errores del bloque; la cabecera queda fuera. Seleccioná la misma opción en el receptor." Style="{StaticResource Caption}" Margin="0,8,0,0"/>
+                        </StackPanel></Expander>
                       </StackPanel></Border>
                       <Border Style="{StaticResource TransmitterStudioPanel}"><StackPanel>
                         <TextBlock Text="03  TRAMA CALCULADA" Style="{StaticResource TransmitterEyebrow}"/>
@@ -382,20 +392,39 @@
   </TabControl>
   <GridSplitter x:Name="ReceiverInspectorSplitter" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{StaticResource LineBrush}" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="True" Focusable="True"/>
   <Border x:Name="ReceiverInspector" Grid.Column="2" Background="#101A27" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0" Padding="10,4"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-   <StackPanel Margin="2,2,2,8"><TextBlock Text="INSPECTOR DE RECEPCIÓN" Style="{StaticResource SignalStudioHeading}"/><TextBlock Text="{Binding Text, ElementName=ReceptionOutcomeText}" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,4,0,0"/></StackPanel>
+   <StackPanel Margin="2,2,2,8">
+    <TextBlock Text="INSPECTOR DE RECEPCIÓN" Style="{StaticResource SignalStudioHeading}"/>
+    <TextBlock Text="{Binding Text, ElementName=ReceptionOutcomeText}" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,4,0,0"/>
+    <StackPanel x:Name="ReceivePresetPanel" Margin="0,8,0,0">
+     <TextBlock Text="Configuración preestablecida FDM" Margin="0,0,0,3"/>
+     <ComboBox x:Name="ReceivePresetCombo" Style="{StaticResource InspectorSelector}"
+               AutomationProperties.Name="Configuración preestablecida de Receptor"
+               ToolTip="Aplica las opciones del Receptor. Los modos de robustez son experimentales."/>
+     <TextBlock x:Name="ReceivePresetSummary" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+    </StackPanel>
+   </StackPanel>
    <TabControl x:Name="ReceiverInspectorTabs" Grid.Row="1" SelectedIndex="1" ItemContainerStyle="{StaticResource SignalStudioToolTab}" Background="Transparent" BorderThickness="0" SelectionChanged="InternalTool_Changed">
    <TabItem Header="Opciones"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+    <Expander Header="Escucha continua e histórico" Margin="0,0,0,6"><StackPanel>
     <CheckBox x:Name="AutoListenCheckBox" Content="Activar escucha continua al iniciar AcousticLink" Click="AutoListen_Click" Margin="0,4,0,8"/>
     <TextBlock x:Name="ContinuousStatusText" Text="Escucha continua desactivada" TextWrapping="Wrap" Margin="0,4"/>
     <ComboBox x:Name="ContinuousHistoryComboBox" DisplayMemberPath="Label" SelectionChanged="ContinuousHistory_Changed" ToolTip="Historial acotado; seleccionar no detiene la escucha"/>
     <Button Content="Volver a la escucha en vivo" Click="ContinuousLive_Click" Margin="0,4,0,10"/>
-    <TextBlock Text="RECEPCIÓN" Style="{StaticResource InspectorHeading}"/>
+    </StackPanel></Expander>
+    <Expander x:Name="ReceiveLinkOptions" Header="Parámetros compartidos" Margin="0,0,0,6"><StackPanel>
+    <TextBlock Text="La modalidad, la duración y Hamming deben coincidir en ambos equipos." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+    <StackPanel x:Name="ReceiveTimingPanel">
     <TextBlock Text="Perfil de transmisión FDM" Margin="0,4,0,2"/>
     <ComboBox x:Name="ReceiveTimingCombo" SelectedIndex="0" Style="{StaticResource InspectorSelector}"
               AutomationProperties.Name="Perfil de transmisión esperado" SelectionChanged="ReceiveTiming_Changed"
               ToolTip="Elegí el mismo perfil que el Emisor. BFSK usa 100 ms.">
       <ComboBoxItem Content="Estándar · 100 ms"/><ComboBoxItem Content="Robusto · 200 ms"/>
     </ComboBox>
+    </StackPanel>
+    <ui:ToggleSwitch x:Name="UseHammingReceiveCheckBox" ToolTip="Debe coincidir con el modo elegido en el emisor. Hamming no protege la cabecera." Content="Usar Hamming (7,4)" IsChecked="False" Margin="0,6"/>
+    </StackPanel></Expander>
+    <Expander x:Name="ReceiveLocalOptions" Header="Ajustes del receptor" Margin="0,0,0,6"><StackPanel>
+    <StackPanel x:Name="ReceiveCriterionPanel">
     <TextBlock Text="Criterio de sincronización FDM" Margin="0,4,0,2"/>
     <ComboBox x:Name="FdmReceiveCriterion" SelectedIndex="0" Style="{StaticResource InspectorSelector}"
               AutomationProperties.Name="Criterio de sincronización FDM"
@@ -404,6 +433,7 @@
       <ComboBoxItem Content="Blando · experimental"/>
       <ComboBoxItem Content="Avanzado por correlación"/>
     </ComboBox>
+    </StackPanel>
     <TextBlock Text="Detector" Margin="0,8,0,2"/>
     <ComboBox x:Name="ReceiverDetectionMode" SelectedIndex="0" Style="{StaticResource InspectorSelector}" AutomationProperties.Name="Modo de detección" SelectionChanged="ReceiverDetectionMode_Changed">
       <ComboBoxItem Content="Fijo"/>
@@ -418,14 +448,13 @@
       <ComboBoxItem x:Name="ReceiverWindow40" Content="40 % · 40 ms"/>
       <ComboBoxItem x:Name="ReceiverWindow80" Content="80 % · 80 ms"/>
     </ComboBox>
+    <ui:ToggleSwitch x:Name="RecoverReceiveErasuresCheckBox" ToolTip="Opción local del receptor. Intenta reconstruir uno o dos símbolos ? por palabra con Hamming; el CRC verifica el bloque final." Content="Recuperar borrados (?)" IsChecked="False" IsEnabled="False" Margin="0,6"/>
+    </StackPanel></Expander>
     <CheckBox x:Name="ReceiverWavCalibrationConfirmed" Visibility="Collapsed" Margin="0,5,0,0"
               Content="Este WAV comparte las condiciones del perfil" ToolTip="Confirmá la procedencia del archivo, el dispositivo y la ganancia usada."
               Checked="ReceiverWavCalibration_Changed" Unchecked="ReceiverWavCalibration_Changed"/>
     <TextBlock x:Name="ReceiverDetectionDetail" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,6"/>
      <ui:ToggleSwitch x:Name="DecodeDuringCaptureCheckBox" Content="Decodificar durante la captura" IsChecked="False" ToolTip="Busca una transmisión en la modalidad seleccionada y procesa símbolos completos usando solo las muestras ya capturadas. Las opciones quedan fijadas al iniciar."/>
-    <ui:ToggleSwitch x:Name="UseHammingReceiveCheckBox" ToolTip="Debe coincidir con el modo elegido en el emisor. Hamming no protege la cabecera." Content="Usar Hamming (7,4)" IsChecked="False"/>
-    <ui:ToggleSwitch x:Name="RecoverReceiveErasuresCheckBox" ToolTip="Intenta reconstruir uno o dos símbolos ? por palabra usando solo la redundancia Hamming; el CRC verifica el bloque final." Content="Recuperar borrados (?)" IsChecked="False" IsEnabled="False" Margin="0,6"/>
-    <TextBlock Text="Seleccionar el mismo modo que el emisor. El CRC valida la integridad final." FontSize="12" Foreground="#AABBD0"/>
     <Separator Margin="0,10"/><TextBlock Text="ESTADO DE RECEPCIÓN" Style="{StaticResource InspectorHeading}"/>
     <visual:ReceptionProgressView x:Name="LiveReceptionInspector"/>
     <Expander Header="Diagnóstico de sesión"><TextBlock x:Name="LiveReceptionStatusText" Text="Recepción manual" Foreground="#AABBD0" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8"/></Expander>

@@ -43,6 +43,7 @@ public partial class AcousticSimulationView : UserControl
         Preset.ItemsSource = AcousticScenarioPresets.All;
         Profile.ItemsSource = FdmAmplitudeProfiles.All;
         ResetSettings();
+        InitializeTransmissionPresets();
     }
 
     internal void AttachWindowLifetime(CancellationToken token) => windowLifetime = token;
@@ -54,7 +55,10 @@ public partial class AcousticSimulationView : UserControl
 
     private void ResetSettings()
     {
+        updatingPreset = true;
         Mode.SelectedIndex = 1;
+        wasFdm = true;
+        bfskOptions = fdmOptions = default;
         Profile.SelectedIndex = 0;
         MessageA.Text = "Hola";
         MessageB.Text = "Mundo";
@@ -63,6 +67,7 @@ public partial class AcousticSimulationView : UserControl
         SimulationDetectionMode.SelectedIndex = 0;
         SimulationCentralWindow.SelectedIndex = 0;
         SimulationTimingCombo.SelectedIndex = 0;
+        SimulationPresetCombo.SelectedIndex = presetReady ? 0 : -1;
         Seed.Text = "42";
         Repetitions.Text = "3";
         Sweep.SelectedIndex = 0;
@@ -70,6 +75,8 @@ public partial class AcousticSimulationView : UserControl
         NoiseWavStatus.Text = "Sin WAV seleccionado.";
         Preset.SelectedIndex = 0;
         ApplyPreset();
+        updatingPreset = false;
+        RefreshTransmissionPreset();
     }
 
     private void Reset_Click(object sender, RoutedEventArgs e)
@@ -118,6 +125,7 @@ public partial class AcousticSimulationView : UserControl
     private void Transmission_Changed(object sender, RoutedEventArgs e)
     {
         if (FdmFields is null || Recover is null) return;
+        if (ReferenceEquals(sender, Mode)) RestoreModalityOptions();
         FdmFields.Visibility = IsFdm ? Visibility.Visible : Visibility.Collapsed;
         Recover.IsEnabled = Hamming.IsChecked == true;
         if (SimulationTimingCombo is null) return;
@@ -184,16 +192,7 @@ public partial class AcousticSimulationView : UserControl
             Preset.SelectedIndex = AcousticScenarioPresets.All.Count - 1;
             importedScenario = request.Scenario;
             ScenarioHint.Text = $"Configuración importada · {request.Scenario}";
-            Mode.SelectedIndex = request.Mode == ExperimentMode.Fdm ? 1 : 0;
-            Profile.SelectedItem = FdmAmplitudeProfiles.Get(request.Profile);
-            MessageA.Text = request.MessageA;
-            MessageB.Text = request.MessageB;
-            Hamming.IsChecked = request.Hamming;
-            Recover.IsChecked = request.RecoverErasures;
-            FdmCriterion.SelectedIndex = request.StrictFdm ? 3 : request.AdvancedFdm ? 4 : request.SoftFdm ? 1 : 0;
-            SimulationDetectionMode.SelectedIndex = (int)request.DetectionMode;
-            SimulationCentralWindow.SelectedIndex = SymbolWindows.SelectionIndex(request.CentralWindow);
-            SimulationTimingCombo.SelectedIndex = (int)request.TransmissionProfile;
+            ApplyImportedTransmission(request);
             Seed.Text = request.Seed.ToString(CultureInfo.CurrentCulture);
             Repetitions.Text = "1";
             Sweep.SelectedIndex = 0;
@@ -440,7 +439,10 @@ public partial class AcousticSimulationView : UserControl
         var timing = TransmissionTiming.For(r.TransmissionProfile);
         int centralMs = timing.WindowMilliseconds(r.CentralWindow);
         int symbolMs = (int)(timing.SymbolSeconds * 1000);
-        TrialInfo.Text = $"Escenario base: {r.Scenario} · {r.Mode.ToString().ToUpperInvariant()} · {timing.Label} · {protection}{syncMode} · {DetectorLabel(r.DetectionMode)} · ventana {centralMs} ms\n" +
+        var matchedPreset = AcousticLink.App.Configuration.FdmPresets.At(PresetIndex(r));
+        string combination = r.Mode != ExperimentMode.Fdm ? "" : matchedPreset is null
+            ? " · combinación personalizada" : $" · combinación equivalente a {matchedPreset.Name}";
+        TrialInfo.Text = $"Escenario base: {r.Scenario} · {r.Mode.ToString().ToUpperInvariant()}{combination} · {timing.Label} · {protection}{syncMode} · {DetectorLabel(r.DetectionMode)} · ventana {centralMs} ms\n" +
             $"{noise}{target} · SNR digital obtenida {snr}";
         TrialDetails.Text =
             $"{trial.SampleRate:N0} Hz · símbolo {symbolMs} ms · emisión {m.OriginalSeconds:0.###} s · observación {m.ObservedSeconds:0.###} s\n" +

@@ -16,6 +16,7 @@ public partial class MainWindow
         if (TransmitChannelBPanel is null || FdmTextInfoText is null) return;
         InvalidateWalkthrough("Cambió la modalidad del emisor. Prepará un recorrido nuevo.");
         bool bfsk = IsBfskTransmit;
+        RestoreTransmitModalityOptions();
         TransmitChannelBPanel.Visibility = bfsk ? Visibility.Collapsed : Visibility.Visible;
         TransmitModeDescription.Text = bfsk ? "Un mensaje por canal A, sin relleno FDM" : "Dos mensajes en canales simultáneos";
         Grid.SetColumnSpan(DashboardTransmitACard, bfsk ? 3 : 1);
@@ -44,6 +45,7 @@ public partial class MainWindow
     {
         if (ReceptionChannelBPanel is null || ReceiverSignalMonitor is null) return;
         if (capture.IsRecording || continuousListening is not null || captureBusy || analyzing) return;
+        RestoreReceiveModalityOptions();
         InvalidateAudioAnalysis();
         ApplyReceptionModeVisual(IsBfskReceive);
         RefreshReceiveTimingControls(selectRobustDuration: true);

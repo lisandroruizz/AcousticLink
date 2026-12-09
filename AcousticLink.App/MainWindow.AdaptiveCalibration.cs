@@ -63,6 +63,7 @@ public partial class MainWindow
         if (closing || ReceiverDetectionMode is null || ReceiverDetectionDetail is null) return;
         ReceiverDetectionMode.IsEnabled = DetectorSelectionAvailable;
         ReceiverCentralWindow.IsEnabled = DetectorSelectionAvailable;
+        RefreshReceivePreset();
         RefreshReceiveTimingControls();
         UpdateCalibrationApplyButtons();
 
@@ -100,7 +101,10 @@ public partial class MainWindow
             : context.Mode == DetectionMode.Fixed || context.Rate > 0 ? status
             : context.Profile is null ? "Detector fijo · sin perfil" : $"Solicitado · {DetectionLabel(context.Mode)}";
         ReceiverDetectionStatus.ToolTip = $"{prefix} · {settings.Timing.Label} · ventana de {settings.Timing.WindowMilliseconds(context.Window)} ms · {status}\nReceptor → Inspector → Opciones";
-        ReceiverDetectionDetail.Text = status;
+        ReceiverDetectionDetail.Text = context.Mode != DetectionMode.Fixed && !context.WavPending &&
+            (context.Profile is null || context.Rate > 0 && settings.CalibrationIssue(context.Rate, context.Bfsk) is not null)
+            ? $"{status} Podés medir o revisar la referencia en Calibración."
+            : status;
     }
 
     private bool HasUsableNoise => calibrationCandidate?.Carriers.Chunk(2)

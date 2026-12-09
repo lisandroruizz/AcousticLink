@@ -77,11 +77,20 @@
                                 <ComboBoxItem Content="BFSK · un canal"/>
                                 <ComboBoxItem Content="FDM · dos canales"/>
                             </ComboBox>
+                            <StackPanel x:Name="SimulationPresetPanel">
+                                <TextBlock Text="Configuración preestablecida FDM" Style="{StaticResource SimulationLabel}"/>
+                                <ComboBox x:Name="SimulationPresetCombo" AutomationProperties.Name="Configuración preestablecida de Simulación"
+                                          ToolTip="Aplica los parámetros de emisión y recepción. El escenario controla las condiciones del canal."/>
+                                <TextBlock x:Name="SimulationPresetSummary" Style="{StaticResource SimulationHint}" TextWrapping="Wrap"/>
+                            </StackPanel>
                             <TextBlock Text="Mensaje A · 1–8 bytes UTF-8" Style="{StaticResource SimulationLabel}"/>
                             <TextBox x:Name="MessageA" AutomationProperties.Name="Mensaje A"/>
                             <StackPanel x:Name="FdmFields">
                                 <TextBlock Text="Mensaje B · 1–8 bytes UTF-8" Style="{StaticResource SimulationLabel}"/>
                                 <TextBox x:Name="MessageB" AutomationProperties.Name="Mensaje B"/>
+                            </StackPanel>
+                            <Expander x:Name="SimulationTransmissionOptions" Header="Parámetros de emisión y recepción" Margin="0,8,0,0"><StackPanel>
+                            <StackPanel x:Name="SimulationFdmOptions">
                                 <TextBlock Text="Perfil de amplitud" Style="{StaticResource SimulationLabel}"/>
                                 <ComboBox x:Name="Profile" DisplayMemberPath="Label" AutomationProperties.Name="Perfil de amplitud"/>
                                 <TextBlock Text="Criterio FDM" Style="{StaticResource SimulationLabel}"/>
@@ -109,14 +118,17 @@
                                 <ComboBoxItem x:Name="SimulationWindow40" Content="40 % · 40 ms"/>
                                 <ComboBoxItem x:Name="SimulationWindow80" Content="80 % · 80 ms"/>
                             </ComboBox>
+                            <StackPanel x:Name="SimulationTimingPanel">
                             <TextBlock Text="Perfil de transmisión FDM" Style="{StaticResource SimulationLabel}"/>
                             <ComboBox x:Name="SimulationTimingCombo" SelectedIndex="0" AutomationProperties.Name="Perfil temporal de simulación"
                                       SelectionChanged="Transmission_Changed">
                                 <ComboBoxItem Content="Estándar · 100 ms"/><ComboBoxItem Content="Robusto · 200 ms"/>
                             </ComboBox>
+                            </StackPanel>
                             <CheckBox x:Name="Hamming" Content="Hamming (7,4)" Margin="0,5,0,0"
                                       Checked="Transmission_Changed" Unchecked="Transmission_Changed"/>
                             <CheckBox x:Name="Recover" Content="Recuperar borrados de datos"/>
+                            </StackPanel></Expander>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource SimulationSection}">
