@@ -81,14 +81,20 @@ public sealed class FdmSequenceDecoder
             // Cada límite parte del origen absoluto, sin sumar pasos ya redondeados.
             int start = (int)Math.Round(origin + i * step);
             int end = (int)Math.Round(origin + (i + 1) * step);
-            int centerStart = (int)Math.Round(origin + (i + 0.2) * step);
-            int centerEnd = (int)Math.Round(origin + (i + 0.8) * step);
-            int length = centerEnd - centerStart;
-            var detected = detector.Analyze(samples.Slice(centerStart, length), sampleRate);
+            var detected = DetectSymbol(samples, sampleRate, origin, step, i, out int centerStart, out int length);
             a.Add(new(i, start, end, centerStart, length, detected.ChannelA));
             b.Add(new(i, start, end, centerStart, length, detected.ChannelB));
         }
         // Reutiliza cadenas con '?', conteos y estado completo/parcial del resultado existente.
         return new(new(a.AsReadOnly()), new(b.AsReadOnly()));
+    }
+
+    internal FdmDetectionResult DetectSymbol(ReadOnlySpan<float> samples, int sampleRate, double origin,
+        double step, int index, out int centerStart, out int length)
+    {
+        centerStart = (int)Math.Round(origin + (index + 0.2) * step);
+        int centerEnd = (int)Math.Round(origin + (index + 0.8) * step);
+        length = centerEnd - centerStart;
+        return detector.Analyze(samples.Slice(centerStart, length), sampleRate);
     }
 }

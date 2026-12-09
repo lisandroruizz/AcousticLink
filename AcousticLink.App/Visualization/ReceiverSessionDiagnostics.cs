@@ -91,18 +91,25 @@ public sealed class ReceiverSessionDiagnostics
             if (!possible && candidate && !headerA && !headerB &&
                 !result.ChannelA.HeaderValid && !result.ChannelB.HeaderValid)
             { candidate = false; unconfirmed++; Add("Candidato no confirmado", "No se confirmó una cabecera para el candidato observado."); }
-            ObserveChannel(result.ChannelA, "A", ref headerA, ref payloadA, ref hammingA);
-            if (!IsBfsk) ObserveChannel(result.ChannelB, "B", ref headerB, ref payloadB, ref hammingB);
+            ObserveChannel(result.ChannelA, "A", result.Synchronization.ChannelA?.ToleratedPreambleErasures,
+                ref headerA, ref payloadA, ref hammingA);
+            if (!IsBfsk) ObserveChannel(result.ChannelB, "B", result.Synchronization.ChannelB?.ToleratedPreambleErasures,
+                ref headerB, ref payloadB, ref hammingB);
             stateA = result.ChannelA.State.ToString();
             if (!IsBfsk) stateB = result.ChannelB.State.ToString();
         }
     }
 
-    private void ObserveChannel(FdmTextChannelResult channel, string name, ref bool header,
+    private void ObserveChannel(FdmTextChannelResult channel, string name, int? preambleErasures, ref bool header,
         ref bool payload, ref bool hamming)
     {
         if (!header && channel.HeaderValid)
-        { header = true; headers++; Add("Cabecera validada", $"Canal {name}: preámbulo y marcador confirmados por el receptor."); }
+        {
+            header = true; headers++;
+            Add("Cabecera validada", preambleErasures is > 0
+                ? $"Canal {name}: marcador exacto y {preambleErasures} borrado(s) tolerado(s) en el preámbulo."
+                : $"Canal {name}: preámbulo y marcador confirmados por el receptor.");
+        }
         if (!payload && channel.HeaderValid && channel.Block?.Symbols.Count > 0)
         { payload = true; Add("Símbolos", $"Canal {name}: comenzó la recuperación del bloque; las decisiones pueden incluir '?'."); }
         if (!hamming && channel.UsesHamming && channel.HammingDiagnostics?.WordCount > 0)
@@ -124,7 +131,7 @@ public sealed class ReceiverSessionDiagnostics
             if (!IsBfsk) CountChannel(result.ChannelB, "B", countMissingHeaders, anyHeader);
             Add(anyHeader ? "Trama finalizada" : "Análisis sin cabecera", anyHeader
                 ? IsBfsk ? "BFSK: resultado del canal A registrado." : "FDM: resultados independientes de A y B registrados."
-                : "El análisis terminó sin transmisión reconocida.");
+                : result.Synchronization.Reason);
         }
     }
 
