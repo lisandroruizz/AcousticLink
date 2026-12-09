@@ -1,5 +1,13 @@
 # Estado de desarrollo de AcousticLink
 
+## Configuraciones preestablecidas y experiencia · Etapa 10
+
+Rama `feature/reception-presets` desde `3a59d1e`.
+
+- [Configuraciones FDM](ConfiguracionesFdm.md) incorpora Estándar, Equilibrado, Máxima robustez y Personalizado. Emisor y Receptor aplican sus parámetros localmente. Simulación aplica la combinación completa. Análisis identifica los parámetros usados en su medición. Estándar conserva los valores históricos.
+- En tres escenarios digitales, los CRC válidos Estándar / Equilibrado / Máxima robustez fueron 2/2/2 en ideal, 0/2/2 en Reverberación con 1870 Hz y 0/0/2 en Aula Potenciado. La duración por configuración fue 10,4/16,4/32,8 s. La evidencia es digital y compara combinaciones completas.
+- Aprobaron `VerifyReceptionPresets`, `VerifyReceptionDiagnosis`, `VerifyContinuousWorkspace` y `VerifyAdaptiveCalibration`, la compilación con cero advertencias y errores y `git diff --check`. Se revisaron renders de Emisor, Receptor, Análisis y Simulación con sus selectores temporales, incluido el mínimo de 820 × 600. Quedan pendientes la auditoría integral y la validación acústica.
+
 ## Evaluación de cabecera y diagnóstico · Etapas 8 y 9
 
 Rama `feature/reception-diagnostics` desde `b39e4ee`.
