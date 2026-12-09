@@ -1,5 +1,13 @@
 # Estado de desarrollo de AcousticLink
 
+## Evaluación de cabecera y diagnóstico · Etapas 8 y 9
+
+Rama `feature/reception-diagnostics` desde `b39e4ee`.
+
+- [Diagnóstico de recepción](DiagnosticoRecepcion.md) consolida el resultado por canal, evidencia observada, configuración solicitada y aplicación según compatibilidad. Receptor, Análisis e histórico usan el mismo resumen. Las recomendaciones son acciones manuales y los detalles técnicos se conservan.
+- Tres pares digitales con Avanzado + Completo. Robusto recuperó A con 1897 Hz activo durante toda la emisión. Aula Potenciado conservó borrados en datos y Aula Original quedó sin regiones de refinamiento con ambos perfiles. Se conserva la cabecera.
+- Aprobaron `VerifyReceptionDiagnosis`, `VerifyReceptionPresentation`, `VerifyReceiverSessionDiagnostics`, `VerifyContinuousWorkspace` y `VerifyAdaptiveCalibration`. La compilación y `git diff --check` aprobaron. Se comprobó la integración WPF sobre muestras sintéticas y el histórico. La validación acústica física queda pendiente.
+
 ## Perfiles de transmisión FDM · Etapa 7
 
 Rama `feature/transmission-profiles` desde `7cc419d`.
