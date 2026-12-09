@@ -98,6 +98,32 @@ var profileSweep = AcousticSimulationExperiment.RunSeries(padded with { Seed = -
 Require(profileSweep.Groups.Select(g => g.Request.Profile).SequenceEqual(FdmAmplitudeProfiles.All.Select(p => p.Profile))
     && profileSweep.Trials.All(t => t.Channel.NoisePower == profileSweep.First.Trial.Channel.NoisePower),
     "Barrido de perfiles usa las seis opciones sobre el mismo ruido.");
+
+var adaptiveRequest = padded with { Channel = padded.Channel with { NoiseLevel = AcousticNoiseLevel.TargetSnr } };
+completed.Clear();
+var adaptive = AcousticSimulationExperiment.RunSeries(adaptiveRequest, 1, AcousticSweep.None,
+    new DirectProgress<(int Completed, int Total)>(completed.Add), compareDetectionModes: true);
+Require(completed.SequenceEqual(new[] { (0, 3), (1, 3), (2, 3), (3, 3) }), "Progreso de la comparación de detectores.");
+Require(adaptive.Trials.Select(t => t.Request.DetectionMode).SequenceEqual(Enum.GetValues<DetectionMode>()) &&
+    adaptive.Trials.All(trial => ReferenceEquals(trial.Channel, adaptive.First.Trial.Channel) &&
+        ReferenceEquals(trial.Calibration, adaptive.First.Trial.Calibration)), "Los tres detectores comparten canal observado y calibración.");
+var profileEstimate = adaptive.First.Trial.Calibration!;
+Require(profileEstimate.Profile.Origin == CalibrationOrigin.Simulation &&
+    profileEstimate.NoiseSeed != profileEstimate.ToneSeed &&
+    profileEstimate.NoiseSeed != adaptiveRequest.Seed && profileEstimate.ToneSeed != adaptiveRequest.Seed &&
+    Math.Abs(adaptive.First.Trial.Channel.NoiseRms - profileEstimate.EnvironmentalNoiseRms) < 1e-8,
+    "El RMS de generación se conserva mediante realizaciones independientes.");
+var adaptiveSingle = AcousticSimulationExperiment.Run(adaptiveRequest with { DetectionMode = DetectionMode.AdaptiveFull });
+Require(adaptive.First.Degraded.SequenceEqual(adaptiveSingle.Degraded) &&
+    adaptiveSingle.Trial.Calibration!.Profile.Carriers.SequenceEqual(profileEstimate.Profile.Carriers),
+    "Semilla y entorno reproducen observaciones, medidas y calibración.");
+ValidateReception(adaptiveSingle, 2, false);
+Require(adaptiveSingle.Trial.Channels.All(c => c.Reception.Block!.Symbols.All(
+    symbol => symbol.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull)),
+    "La recepción simulada usa la calibración completa de ambas bandas.");
+Reject<ArgumentException>(() => AcousticSimulationExperiment.RunSeries(adaptiveRequest, 1, AcousticSweep.None,
+    compareFdmCriteria: true, compareDetectionModes: true));
+
 var directory = Directory.CreateTempSubdirectory("sim-check-");
 try
 {
@@ -131,6 +157,8 @@ try
     Require(looped.Trial.Channel.BackgroundStartSample is >= 0 and < 2400 &&
         Math.Abs(looped.Trial.Channel.NoiseRms - .025) < 1e-8 && looped.Degraded.SequenceEqual(AcousticSimulationExperiment.Run(fromWav).Degraded),
         "Remuestreo, repetición y offset WAV reproducibles.");
+    Reject<ArgumentException>(() => AcousticSimulationExperiment.Run(fromWav with { DetectionMode = DetectionMode.AdaptiveNoise }));
+    Reject<ArgumentException>(() => AcousticSimulationExperiment.RunSeries(fromWav, 1, AcousticSweep.None, compareDetectionModes: true));
     string invalid = Path.Combine(directory.FullName, "invalido.wav");
     File.WriteAllText(invalid, "no es WAV");
     Reject<InvalidDataException>(() => AcousticNoiseRecording.LoadWav(invalid));
@@ -149,6 +177,13 @@ try
         "El criterio blando viaja en JSON sin alterar muestras.");
     File.WriteAllText(json, File.ReadAllText(json).Replace("\"Schema\":1", "\"Schema\":300"));
     Reject<InvalidDataException>(() => AcousticSimulationExport.LoadConfiguration(json, background));
+    var priorEnvironment = adaptiveRequest with { DetectionMode = DetectionMode.AdaptiveFull,
+        CalibrationChannel = padded.Channel with { CarrierAttenuation = new(3000, 15) } };
+    AcousticSimulationExport.SaveConfiguration(json, priorEnvironment);
+    var restoredAdaptive = AcousticSimulationExport.LoadConfiguration(json);
+    Require(restoredAdaptive.DetectionMode == DetectionMode.AdaptiveFull &&
+        restoredAdaptive.CalibrationChannel?.CarrierAttenuation == new AcousticCarrierAttenuation(3000, 15),
+        "JSON restaura el modo y el entorno previo para experimentos con cambios posteriores.");
 
     string csv = Path.Combine(directory.FullName, "datos.csv");
     AcousticSimulationExport.SaveCsv(csv, impossible);
@@ -163,13 +198,19 @@ try
         "Origen digital y BER ausente explícitos.");
     Require(records[2][Col("tipo_fila")] == "agregado" && records[2][Col("pre_sin_ber")] == "2" &&
         records[2][Col("pre_cobertura_global")] == "0", "CSV registra denominadores agregados.");
+    string adaptiveCsv = Path.Combine(directory.FullName, "calibracion.csv");
+    AcousticSimulationExport.SaveCsv(adaptiveCsv, adaptive);
+    var adaptiveText = File.ReadAllText(adaptiveCsv);
+    Require(adaptiveText.Contains("calibracion_portadoras_json") && adaptiveText.Contains("AdaptiveFull") &&
+        adaptiveText.Contains("MedianAbsoluteDeviation") && !File.ReadAllText(csv).Contains("calibracion_portadoras_json"),
+        "CSV incluye la calibración solo para experimentos adaptativos.");
 }
 finally
 {
     directory.Delete(true);
 }
 
-Console.WriteLine("BFSK/FDM, Hamming y seis perfiles, muestras pareadas, pérdidas sin BER, agregación, progreso, cancelación, WAV/CSV/JSON: OK");
+Console.WriteLine("BFSK/FDM, Hamming y seis perfiles, muestras pareadas, pérdidas sin BER, agregación, progreso, cancelación, WAV/CSV/JSON y calibración reproducible: OK");
 
 static void ValidateReception(AcousticSimulationRun run, int channels, bool hamming)
 {

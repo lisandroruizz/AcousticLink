@@ -56,7 +56,7 @@ public sealed class FdmExperimentAnalyzer
     internal static FdmExperimentResult EvaluateReception(ReadOnlySpan<float> samples, int sampleRate,
         string expectedA, string expectedB, bool useHamming, bool recoverErasures, string audioSource,
         FdmAmplitudeProfile? declaredAmplitudeProfile, FdmTextReceiveResult reception, CancellationToken token,
-        FdmTextFrames? references = null)
+        FdmTextFrames? references = null, FdmSequenceDecoder? receiverDecoder = null)
     {
         references ??= new FdmTextFrameBuilder().Build(expectedA, expectedB, useHamming);
         var sync = reception.Synchronization;
@@ -64,7 +64,7 @@ public sealed class FdmExperimentAnalyzer
         var rawB = new StringBuilder();
         if (sync.DataStartSeconds.HasValue)
         {
-            var decoder = new FdmSequenceDecoder();
+            var decoder = receiverDecoder ?? new FdmSequenceDecoder();
             double startA = sync.DataStartFor(true)!.Value, startB = sync.DataStartFor(false)!.Value;
             double step = FdmSequenceDecoder.SymbolDurationSeconds * sampleRate;
             int maximum = Math.Max(references.ChannelA.EncodedBlockBitCount, references.ChannelB.EncodedBlockBitCount);

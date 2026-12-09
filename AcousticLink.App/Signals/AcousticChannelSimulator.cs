@@ -17,7 +17,11 @@ public sealed class AcousticChannelSimulator
     public const int Version = 1;
 
     public AcousticChannelResult Apply(ReadOnlySpan<float> original, int sampleRate, AcousticChannelConfiguration config,
-        int seed, int? headerSamples = null, AcousticNoiseRecording? background = null, CancellationToken token = default)
+        int seed, int? headerSamples = null, AcousticNoiseRecording? background = null, CancellationToken token = default) =>
+        Apply(original, sampleRate, config, seed, headerSamples, background, token, environmentalNoiseRms: null);
+
+    internal AcousticChannelResult Apply(ReadOnlySpan<float> original, int sampleRate, AcousticChannelConfiguration config,
+        int seed, int? headerSamples, AcousticNoiseRecording? background, CancellationToken token, double? environmentalNoiseRms)
     {
         token.ThrowIfCancellationRequested();
         if (sampleRate is < 1000 or > 192000) throw new ArgumentOutOfRangeException(nameof(sampleRate));
@@ -45,6 +49,8 @@ public sealed class AcousticChannelSimulator
             ApplyBand(direct, sampleRate, Math.Sqrt(FdmToneMixer.ChannelABit0Frequency * FdmToneMixer.ChannelABit1Frequency), config.BandAAttenuationDb, token);
         if (config.BandBAttenuationDb > 0)
             ApplyBand(direct, sampleRate, Math.Sqrt(FdmToneMixer.ChannelBBit0Frequency * FdmToneMixer.ChannelBBit1Frequency), config.BandBAttenuationDb, token);
+        if (config.CarrierAttenuation is { Db: > 0 } carrier)
+            ApplyBand(direct, sampleRate, carrier.Hertz, carrier.Db, token, quality: 12);
         double gain = Math.Pow(10, -config.AttenuationDb / 20);
         if (config.AttenuationDb != 0)
         {
@@ -75,7 +81,7 @@ public sealed class AcousticChannelSimulator
         int referenceCount = original.Length == 0 ? observed.Length : original.Length;
         double signalPower = Power(observed.AsSpan(referenceStart, referenceCount), token);
         (double noisePower, int? backgroundStart) = AddContinuousNoise(observed, sampleRate, config, seed,
-            signalPower, referenceStart, referenceCount, background, token);
+            signalPower, referenceStart, referenceCount, background, token, environmentalNoiseRms);
         double? snr = signalPower > 0 && noisePower > 0 ? 10 * Math.Log10(signalPower / noisePower) : null;
 
         foreach (var tone in config.Tones)
@@ -149,10 +155,10 @@ public sealed class AcousticChannelSimulator
 
     private static (double Power, int? BackgroundStart) AddContinuousNoise(float[] observed, int rate,
         AcousticChannelConfiguration config, int seed, double signalPower, int start, int count,
-        AcousticNoiseRecording? recording, CancellationToken token)
+        AcousticNoiseRecording? recording, CancellationToken token, double? environmentalNoiseRms)
     {
         if (config.NoiseKind == AcousticNoiseKind.None || count == 0) return (0, null);
-        double targetPower = config.NoiseLevel == AcousticNoiseLevel.FixedRms
+        double targetPower = environmentalNoiseRms is double rms ? rms * rms : config.NoiseLevel == AcousticNoiseLevel.FixedRms
             ? config.FixedNoiseRms * config.FixedNoiseRms
             : signalPower * Math.Pow(10, -config.TargetSnrDb / 10);
         if (targetPower == 0) return (0, null);
@@ -194,12 +200,13 @@ public sealed class AcousticChannelSimulator
         return (actualPower / count, backgroundStart);
     }
 
-    private static void ApplyBand(Span<float> samples, int rate, double centerHz, double attenuationDb, CancellationToken token)
+    private static void ApplyBand(Span<float> samples, int rate, double centerHz, double attenuationDb,
+        CancellationToken token, double quality = 1)
     {
         // Ecualizador paramétrico biquad (RBJ). Q=1 cubre las dos portadoras alrededor de la media geométrica.
         double a = Math.Pow(10, -attenuationDb / 40);
         double omega = 2 * Math.PI * centerHz / rate;
-        double alpha = Math.Sin(omega) / 2;
+        double alpha = Math.Sin(omega) / (2 * quality);
         double middle = -2 * Math.Cos(omega);
         var filter = new Biquad(1 + alpha * a, middle, 1 - alpha * a, 1 + alpha / a, middle, 1 - alpha / a);
         for (int i = 0; i < samples.Length; i++)

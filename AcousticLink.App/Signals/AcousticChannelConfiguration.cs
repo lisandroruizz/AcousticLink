@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AcousticLink.App.Signals;
 
 public enum AcousticNoiseKind { None, White, Murmur, Wav }
@@ -7,6 +9,7 @@ public enum AcousticImpulsePlacement { Random, Header, Data }
 public sealed record AcousticReflection(double DelayMs, double Gain);
 public sealed record AcousticTone(double Hertz, double Amplitude, double PhaseDegrees, double StartMs, double DurationMs);
 public sealed record AcousticImpulses(int Count, double Amplitude, double DurationMs, AcousticImpulsePlacement Placement);
+public sealed record AcousticCarrierAttenuation(double Hertz, double Db);
 
 public sealed record AcousticChannelConfiguration
 {
@@ -18,6 +21,8 @@ public sealed record AcousticChannelConfiguration
     public IReadOnlyList<AcousticReflection> Reflections { get; init; } = [];
     public double BandAAttenuationDb { get; init; }
     public double BandBAttenuationDb { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AcousticCarrierAttenuation? CarrierAttenuation { get; init; }
     public double LeadingMs { get; init; }
     public double OffsetMs { get; init; }
     public double TrailingMs { get; init; }
@@ -33,6 +38,11 @@ public sealed record AcousticChannelConfiguration
         if ((BandAAttenuationDb > 0 && rate <= 2 * FdmToneMixer.ChannelABit1Frequency) ||
             (BandBAttenuationDb > 0 && rate <= 2 * FdmToneMixer.ChannelBBit1Frequency))
             throw new ArgumentException("La banda seleccionada requiere una frecuencia de muestreo mayor.");
+        if (CarrierAttenuation is { } carrier)
+        {
+            Range(carrier.Hertz, 1, rate / 2.0 - 1, "Frecuencia de atenuación selectiva (Hz)");
+            Range(carrier.Db, 0, 40, "Atenuación selectiva (dB)");
+        }
         if (!Enum.IsDefined(NoiseKind) || !Enum.IsDefined(NoiseLevel))
             throw new ArgumentException("Tipo o estrategia de ruido inválidos.");
         Range(TargetSnrDb, -10, 30, "SNR objetivo (dB)");

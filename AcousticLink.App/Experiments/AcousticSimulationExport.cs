@@ -45,9 +45,12 @@ public static class AcousticSimulationExport
         if (config.Channel is null || string.IsNullOrWhiteSpace(config.Scenario) || !Enum.IsDefined(config.Mode) ||
             config.RecoverErasures && !config.Hamming ||
             !AcousticSimulationExperiment.ValidCriteria(config.Mode, config.StrictFdm, config.SoftFdm, config.AdvancedFdm) ||
+            !AcousticSimulationExperiment.ValidCalibrationOptions(config.DetectionMode, config.Channel, config.CalibrationChannel) ||
+            config.AlternatingControl && (config.Mode != ExperimentMode.Fdm || !config.NoTransmissionSeconds.HasValue) ||
             config.NoTransmissionSeconds is double seconds && (!double.IsFinite(seconds) || seconds is < 0.1 or > 30))
             throw new InvalidDataException("Parámetros de transmisión incompatibles.");
         config.Channel.Validate(config.SampleRate);
+        config.CalibrationChannel?.Validate(config.SampleRate);
         if (config.Channel.NoiseKind != AcousticNoiseKind.Wav) background = null;
         if (DescribeBackground(background) != config.Background || (config.Channel.NoiseKind == AcousticNoiseKind.Wav) != (background is not null))
             throw new InvalidDataException("El WAV seleccionado debe coincidir con el SHA-256 y el formato de la configuración.");
@@ -62,7 +65,9 @@ public static class AcousticSimulationExport
         return new(config.Scenario, config.Mode, config.MessageA, config.MessageB, config.Hamming,
             config.RecoverErasures, config.Profile, config.Channel, config.Seed)
         { StrictFdm = config.StrictFdm, SoftFdm = config.SoftFdm, AdvancedFdm = config.AdvancedFdm,
-            Background = background, NoTransmissionSeconds = config.NoTransmissionSeconds };
+            Background = background, NoTransmissionSeconds = config.NoTransmissionSeconds,
+            AlternatingControl = config.AlternatingControl, DetectionMode = config.DetectionMode,
+            CalibrationChannel = config.CalibrationChannel };
     }
 
     public static void SaveCsv(string path, AcousticSimulationSeries series)
@@ -82,13 +87,17 @@ public static class AcousticSimulationExport
             "proporcion_sinc_a", "proporcion_sinc_b", "proporcion_validos_a", "proporcion_validos_b",
             "proporcion_ambos", "proporcion_al_menos_uno"
         }.Concat(BitColumns("pre")).Concat(BitColumns("post")).ToArray();
-        bool extended = series.Trials.Any(t => t.Request.AdvancedFdm);
+        bool adaptive = series.Trials.Any(t => t.Calibration is not null);
+        bool extended = adaptive || series.Trials.Any(t => t.Request.AdvancedFdm);
         if (extended)
             header = [.. header, "criterio_fdm", "receptor_ms", "receptor_bytes", "posiciones_gruesas", "posiciones_intermedias",
                 "regiones_refinadas", "posiciones_finas", "ventanas_detector", "maximos_locales", "region_primera_muestra",
                 "region_ultima_muestra", "pico_muestra", "pico_correlacion", "pico_cobertura", "pico_marcador", "pico_borrados",
                 "pico_contrarios", "correlacion_seleccionada", "cobertura_energetica_seleccionada", "marcador_seleccionado",
                 "alternativa_anterior_muestra", "alternativa_anterior_estado", "alternativa_anterior_crc", "alternativa_anterior_seleccionada"];
+        if (adaptive)
+            header = [.. header, "detector", "detector_estado", "calibracion_ms", "calibracion_rms_generado",
+                "calibracion_semilla_ruido", "calibracion_semilla_tonos", "calibracion_portadoras_json"];
         writer.WriteLine(string.Join(",", header));
 
         int index = 0;
@@ -121,6 +130,19 @@ public static class AcousticSimulationExport
                     row["posiciones_aceptadas"] = trial.AcceptedPositions;
                     row["cabeceras_aceptadas"] = trial.HeaderSearch?.AcceptedChannelHeaders;
                     row["canales_exceso_borrados"] = trial.HeaderSearch?.ChannelsOverErasureLimit;
+                    if (adaptive)
+                    {
+                        row["detector"] = trial.Request.DetectionMode;
+                        row["detector_estado"] = trial.DetectionStatus;
+                        if (trial.Calibration is { } calibration)
+                        {
+                            row["calibracion_ms"] = calibration.Elapsed.TotalMilliseconds;
+                            row["calibracion_rms_generado"] = calibration.EnvironmentalNoiseRms;
+                            row["calibracion_semilla_ruido"] = calibration.NoiseSeed;
+                            row["calibracion_semilla_tonos"] = calibration.ToneSeed;
+                            row["calibracion_portadoras_json"] = JsonSerializer.Serialize(calibration.Profile.Carriers, JsonOptions);
+                        }
+                    }
                     if (extended)
                     {
                         row["criterio_fdm"] = trial.Request.Mode == ExperimentMode.Fdm ? trial.Request.FdmCriterion : null;
@@ -183,6 +205,7 @@ public static class AcousticSimulationExport
 
             var aggregate = Common("agregado", members[0].Id, group.Label, group.Request, members[0].SampleRate);
             if (extended && group.Request.Mode == ExperimentMode.Fdm) aggregate["criterio_fdm"] = group.Request.FdmCriterion;
+            if (adaptive) aggregate["detector"] = group.Request.DetectionMode;
             aggregate["n"] = group.Count;
             aggregate["sincronizados_a"] = group.SyncedA;
             aggregate["sincronizados_b"] = group.SyncedB;
@@ -259,7 +282,8 @@ public static class AcousticSimulationExport
         JsonSerializer.Serialize(new Configuration(SchemaVersion, AcousticChannelSimulator.Version, r.Scenario,
             r.Mode, r.MessageA, r.MessageB, r.Hamming, r.RecoverErasures, r.Profile, r.StrictFdm,
             FdmBitstreamGenerator.SampleRate, FdmSequenceDecoder.SymbolDurationSeconds, r.Channel, r.Seed,
-            r.NoTransmissionSeconds, DescribeBackground(r.Background), r.SoftFdm, r.AdvancedFdm), JsonOptions);
+            r.NoTransmissionSeconds, DescribeBackground(r.Background), r.SoftFdm, r.AdvancedFdm,
+            r.AlternatingControl, r.DetectionMode, r.CalibrationChannel), JsonOptions);
 
     private static BackgroundFormat? DescribeBackground(AcousticNoiseRecording? recording) => recording is null ? null
         : new(recording.Sha256, recording.SampleRate, recording.InputChannels, recording.SampleCount);
@@ -270,5 +294,8 @@ public static class AcousticSimulationExport
         bool StrictFdm, int SampleRate, double SymbolSeconds, AcousticChannelConfiguration Channel,
         int Seed, double? NoTransmissionSeconds, BackgroundFormat? Background,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SoftFdm = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AdvancedFdm = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AdvancedFdm = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AlternatingControl = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] DetectionMode DetectionMode = DetectionMode.Fixed,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AcousticChannelConfiguration? CalibrationChannel = null);
 }
