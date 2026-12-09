@@ -134,7 +134,7 @@ var thread = new Thread(() =>
             transmissionProfile: TransmissionProfile.Robust);
         Set("appliedCalibration", digital);
         Call("RefreshDetectorControls");
-        Require(Find<TextBlock>("ReceiverDetectionDetail").Text.Contains("origen incompatible") &&
+        Require(Find<TextBlock>("ReceiverDetectionDetail").Text.Contains("calibración de simulación · origen incompatible") &&
             Find<TextBlock>("ReceiverDetectionDetail").Text.Contains("Calibración"), "Un perfil sintético se rechaza para captura física.");
         var physical = AdaptiveCalibration.MeasureNoise(fakeNoise, rate, CalibrationMode.Fdm, CalibrationOrigin.Microphone,
             "Dispositivo de prueba\nEntrada sintética", transmissionProfile: TransmissionProfile.Robust);
@@ -185,7 +185,7 @@ var thread = new Thread(() =>
                 window.Height = height;
                 tabs.SelectedIndex = 1;
                 Find<Expander>("TransmitLinkOptions").IsExpanded = true;
-                Find<Expander>("FdmProfilePanel").IsExpanded = true;
+                Find<Expander>("TransmitAmplitudeOptions").IsExpanded = true;
                 CheckBounds(transmit);
                 Save(window, args[0], $"emisor-{width}");
                 CheckBounds(Find<ComboBox>("TransmitTimingCombo"));

@@ -50,7 +50,8 @@ var thread = new Thread(() =>
         }
         object? Call(string name, params object[] args) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(window, args);
         void Run(string name, bool bfsk, float[] audio, bool refreshUi, long expectedReceipts,
-            int blockSize = 4800, int cadenceMs = 100, bool burst = false, bool comparisonLoad = false)
+            int blockSize = 4800, int cadenceMs = 100, bool burst = false, bool comparisonLoad = false,
+            bool hamming = false)
         {
             var session = Activator.CreateInstance(type, true)!;
             type.GetField("IsBfsk")!.SetValue(session, bfsk);
@@ -65,7 +66,7 @@ var thread = new Thread(() =>
                 type.GetField("FdmCriterion")!.SetValue(session, FdmSynchronizationCriterion.Advanced);
             type.GetField("Diagnostics")!.SetValue(session, new ReceiverSessionDiagnostics(bfsk ? "BFSK" : "FDM", "Audio digital sintético temporizado", true, bfsk, acousticSource: false));
             typeof(MainWindow).GetField("continuousListening", flags)!.SetValue(window, session);
-            var worker = (Task)Call("ListenWorkerAsync", session, false, false)!;
+            var worker = (Task)Call("ListenWorkerAsync", session, hamming, hamming)!;
             type.GetField("Worker")!.SetValue(session, worker);
             typeof(AudioCaptureService).GetField("running", flags)!.SetValue(capture, true);
             type.GetField("MicrophoneStarted")!.SetValue(session, true);
@@ -130,6 +131,7 @@ var thread = new Thread(() =>
             if (comparisonLoad) Console.WriteLine($"{name}: pares sintéticos completos durante la entrega: {completedPairs}");
             Console.WriteLine(string.Join(" | ", report.Split('\n').Where(x => x.StartsWith("Append receptor:") || x.StartsWith("Diagnóstico:") || x.StartsWith("Monitor/resumen:") || x.StartsWith("Total worker:") || x.StartsWith("Sincronizador:"))));
             if (!drained || Counter("RejectedBlocks") != 0) throw new InvalidOperationException($"{name}: muestras pendientes o rechazadas");
+            if (comparisonLoad && completedPairs == 0) throw new InvalidOperationException($"{name}: faltó carga concurrente efectiva");
             long receipts = ((IContinuousTextReceiver?)type.GetField("Receiver")!.GetValue(session))?.ReceptionCount ?? 0;
             if (receipts != expectedReceipts) throw new InvalidOperationException($"{name}: recepciones {receipts}, esperadas {expectedReceipts}");
             if (adaptive && adaptiveReceipts != expectedReceipts)
@@ -154,8 +156,13 @@ var thread = new Thread(() =>
             if (((System.Windows.Controls.ComboBoxItem)captureDuration.SelectedItem).Tag.ToString() != "60" ||
                 !central60.Content.ToString()!.Contains("120 ms", StringComparison.Ordinal))
                 throw new InvalidOperationException("El selector Robusto debe mostrar 120 ms y una captura de 60 s.");
-            Run("FDM Robusto/Completo/5 ms", false,
-                new FdmBitstreamGenerator(timing.Profile).GenerateTextFrames("a", "b"), true, 1, 240, 5);
+            var generator = new FdmBitstreamGenerator(timing.Profile);
+            if (Environment.GetEnvironmentVariable("ACOUSTICLINK_COMPARISON_LOAD") == "1")
+                Run("FDM Robusto/máximo protegido/Comparación/5 ms", false,
+                    generator.GenerateTextFrames("12345678", "abcdefgh", true), true, 1, 240, 5,
+                    comparisonLoad: true, hamming: true);
+            else
+                Run("FDM Robusto/Completo/5 ms", false, generator.GenerateTextFrames("a", "b"), true, 1, 240, 5);
             window.Close(); app.Shutdown();
             return;
         }

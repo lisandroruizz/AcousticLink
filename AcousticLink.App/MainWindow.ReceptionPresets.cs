@@ -51,7 +51,7 @@ public partial class MainWindow
         else
         {
             TransmitLinkOptions.IsExpanded = true;
-            FdmProfilePanel.IsExpanded = true;
+            TransmitAmplitudeOptions.IsExpanded = true;
             TransmitLinkOptions.BringIntoView();
         }
         updatingTransmitPreset = false;

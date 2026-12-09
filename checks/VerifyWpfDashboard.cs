@@ -212,7 +212,8 @@ var thread = new Thread(() =>
                 Pump();
                 if (scrollToProfile)
                 {
-                    Find<StackPanel>("FdmProfilePanel").BringIntoView();
+                    Find<Expander>("TransmitAmplitudeOptions").IsExpanded = true;
+                    Find<ComboBox>("FdmProfileComboBox").BringIntoView();
                     Pump();
                 }
                 var frame = new DispatcherFrame();

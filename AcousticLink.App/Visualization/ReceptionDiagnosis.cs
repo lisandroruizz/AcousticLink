@@ -61,9 +61,9 @@ public sealed record ReceptionDiagnosis(string Summary, string Evidence, string 
             else if (sampleCount > 0 && headers == 0 && !sync.IsAmbiguous)
             {
                 if (!singleChannel && sync.Criterion != FdmSynchronizationCriterion.Advanced)
-                    advice.Add("Podés probar la sincronización Avanzada y confirmar el mismo perfil temporal en ambos equipos.");
+                    advice.Add("Podés probar la sincronización Avanzada. Confirmá modalidad, duración de símbolo y Hamming en ambos equipos.");
                 else
-                    advice.Add("Confirmá el perfil temporal usado y conservá el audio para revisar la cabecera.");
+                    advice.Add("Confirmá modalidad, duración de símbolo y Hamming en ambos equipos. Conservá el audio para revisar la cabecera.");
             }
             if (sync.IsAmbiguous)
                 advice.Add("Probá analizar un tramo con una sola emisión.");
@@ -78,7 +78,7 @@ public sealed record ReceptionDiagnosis(string Summary, string Evidence, string 
                 advice.Add(options);
             }
             if (channels.Any(c => c.CrcValid == false))
-                advice.Add("Podés repetir la transmisión y conservar la captura para revisar el bloque.");
+                advice.Add("Confirmá modalidad, duración de símbolo y Hamming en ambos equipos. Podés repetir la transmisión y conservar la captura para revisar el bloque.");
             if (partial) advice.Add("Inspeccioná el canal que no validó por separado.");
             if (!silence && (HasEnergyShortfall(a, acquisition?.PeakA) ||
                 !singleChannel && HasEnergyShortfall(result.ChannelB, acquisition?.PeakB)))

@@ -185,11 +185,11 @@
                           </StackPanel>
                           <ui:ToggleSwitch x:Name="UseHammingTransmitCheckBox" Content="Usar Hamming (7,4)" IsChecked="False" Checked="HammingTransmit_Changed" Unchecked="HammingTransmit_Changed" Margin="0,4"/>
                         </StackPanel></Expander>
-                        <Expander x:Name="FdmProfilePanel" Header="Amplitud del emisor"><StackPanel Margin="0,4,0,0">
+                        <StackPanel x:Name="FdmProfilePanel"><Expander x:Name="TransmitAmplitudeOptions" Header="Amplitud del emisor"><StackPanel Margin="0,4,0,0">
                           <TextBlock Text="Amplitud digital por canal" Margin="0,0,0,4"/>
                           <ComboBox x:Name="FdmProfileComboBox" Style="{StaticResource InspectorSelector}" SelectionChanged="WalkthroughProfile_Changed"/>
                           <TextBlock x:Name="FdmProfileHint" Text="Los perfiles reforzados aumentan el nivel digital. Si el parlante o el micrófono distorsionan, reducí el volumen o elegí un perfil menor." Style="{StaticResource Caption}" Margin="0,6,0,0"/>
-                        </StackPanel></Expander>
+                        </StackPanel></Expander></StackPanel>
                       </StackPanel></Border>
                       <Border Style="{StaticResource TransmitterStudioPanel}"><StackPanel>
                         <TextBlock Text="03  TRAMA CALCULADA" Style="{StaticResource TransmitterEyebrow}"/>

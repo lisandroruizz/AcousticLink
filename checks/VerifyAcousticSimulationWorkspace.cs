@@ -196,6 +196,7 @@ var thread = new Thread(() =>
         {
             window.Width = width;
             window.Height = height;
+            Find<Expander>("SimulationTransmissionOptions").IsExpanded = true;
             detector.BringIntoView();
             Pump();
             Snapshot($"simulacion-adaptativa-{width}");
@@ -223,6 +224,7 @@ var thread = new Thread(() =>
         receiverCriterion.SelectedIndex = 2;
         var receiverTabs = (TabControl)window.FindName("ReceiverInspectorTabs");
         receiverTabs.SelectedIndex = 0;
+        ((Expander)window.FindName("ReceiveLocalOptions")).IsExpanded = true;
         receiverCriterion.BringIntoView();
         Pump();
         Require(receiverCriterion.IsVisible && receiverCriterion.IsEnabled, "El selector avanzado se puede usar en FDM.");

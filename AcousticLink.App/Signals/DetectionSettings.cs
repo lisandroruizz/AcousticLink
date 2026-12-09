@@ -60,7 +60,8 @@ public sealed class DetectionSettings
             _ => "sin perfil"
         };
         string? mismatch = MismatchAt(rate);
-        if (mismatch is not null) return $"Detector fijo · {origin} · {mismatch}";
+        if (mismatch is not null) return Profile is null ? $"Detector fijo · {mismatch}"
+            : $"Detector fijo · calibración de {origin} · {mismatch}";
         string Pair(AdaptiveCarrierPair? central, AdaptiveCarrierPair? full)
         {
             string Label(AdaptiveCarrierPair? pair) => pair?.Mode switch
