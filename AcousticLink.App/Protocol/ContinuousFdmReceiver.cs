@@ -34,6 +34,7 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
     private bool completed;
     private readonly int rate;
     private readonly bool hamming, erasures;
+    private readonly FdmFrameSynchronizer synchronizer;
     private float[] buffer;
     private int count;
     private long origin, nextId;
@@ -54,13 +55,14 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
     public long RearmCount { get; private set; }
     public event Action<ContinuousReception>? Received;
     public ContinuousFdmReceiver(int sampleRate, bool useHamming = false, bool recoverErasures = false,
-        Guid? sessionId = null)
+        Guid? sessionId = null, FdmFrameSynchronizer? synchronizer = null)
     {
         SessionId = sessionId ?? Guid.NewGuid();
+        this.synchronizer = synchronizer ?? new();
         rate = sampleRate; hamming = useHamming; erasures = useHamming && recoverErasures;
         reader = NewReader(); buffer = new float[checked(rate * 30)];
     }
-    private IncrementalFdmTextReceiver NewReader() => new(rate, hamming, erasures, lockFirstHeader: true);
+    private IncrementalFdmTextReceiver NewReader() => new(rate, hamming, erasures, lockFirstHeader: true, synchronizer: synchronizer);
     public void Append(ReadOnlySpan<float> samples, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
@@ -86,7 +88,7 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         if (nextHeader is null)
         {
             nextHeaderOffset = (int)Math.Round(start * rate);
-            nextHeader = new FdmFrameSynchronizer().CreateHeaderSearch(rate);
+            nextHeader = synchronizer.CreateHeaderSearch(rate);
         }
         var following = nextHeader.Advance(buffer.AsSpan(nextHeaderOffset, count - nextHeaderOffset), false, token);
         if (following.StartSeconds is double next)
@@ -109,7 +111,7 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         if (Current?.Result.Synchronization.StartSeconds is null) return;
         var audio = buffer.AsSpan(0, end).ToArray();
         // Inicio ya validado: no buscar varias cabeceras en el historial completo.
-        var result = new FdmTextReceiver().ReceiveSynchronized(audio, rate, Current.Result.Synchronization, token, hamming, erasures);
+        var result = new FdmTextReceiver(synchronizer).ReceiveSynchronized(audio, rate, Current.Result.Synchronization, token, hamming, erasures);
         var entry = new ContinuousReception(++nextId, origin + (long)Math.Round(result.Synchronization.StartSeconds!.Value * rate),
             DateTimeOffset.Now, rate, audio, result, hamming) { SessionId = SessionId };
         history.Enqueue(entry); while (history.Count > HistoryLimit) history.Dequeue();

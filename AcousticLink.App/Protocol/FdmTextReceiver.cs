@@ -23,9 +23,15 @@ public sealed record FdmTextReceiveResult(FdmSynchronizationResult Synchronizati
 
 public sealed class FdmTextReceiver
 {
-    private readonly FdmFrameSynchronizer synchronizer = new();
-    private readonly FdmSequenceDecoder decoder = new();
+    private readonly FdmFrameSynchronizer synchronizer;
+    private readonly FdmSequenceDecoder decoder;
     private readonly MessageCodec codec = new();
+
+    public FdmTextReceiver(FdmFrameSynchronizer? synchronizer = null)
+    {
+        this.synchronizer = synchronizer ?? new();
+        decoder = this.synchronizer.Decoder;
+    }
 
     // Modo explícito acordado con el emisor; no se detecta automáticamente.
     public FdmTextReceiveResult Receive(ReadOnlySpan<float> samples, int sampleRate, CancellationToken token = default,

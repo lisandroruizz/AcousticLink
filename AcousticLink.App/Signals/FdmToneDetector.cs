@@ -29,33 +29,37 @@ public sealed class FdmToneDetector
     {
         if (sampleRate <= 2 * FdmToneMixer.ChannelBBit1Frequency)
             throw new ArgumentOutOfRangeException(nameof(sampleRate), "La tasa debe superar el doble de 3700 Hz.");
+        var windowA = new ToneWindow(sampleRate, samples.Length, FdmToneMixer.ChannelABit0Frequency, FdmToneMixer.ChannelABit1Frequency);
+        var windowB = new ToneWindow(sampleRate, samples.Length, FdmToneMixer.ChannelBBit0Frequency, FdmToneMixer.ChannelBBit1Frequency);
+        double duration = samples.Length / (double)sampleRate;
         double mean = 0;
         foreach (float sample in samples)
         {
             if (!float.IsFinite(sample)) throw new ArgumentException("Las muestras deben ser finitas.", nameof(samples));
             mean += sample;
         }
-        if (samples.Length / (double)sampleRate < MinimumDurationSeconds)
+        if (duration < MinimumDurationSeconds)
         {
             var insufficient = new BfskDetectionResult(0, 0, null, "Fragmento insuficiente.")
-            { FdmDiagnostics = new(samples.Length / (double)sampleRate, MinimumDurationSeconds, MinimumToneEnergy, MinimumEnergyRatio, false, null, null) };
-            return new(insufficient, insufficient);
+            { Window = windowA, FdmDiagnostics = new(duration, MinimumDurationSeconds, MinimumToneEnergy, MinimumEnergyRatio, false, null, null) };
+            return new(insufficient, insufficient with { Window = windowB });
         }
         mean /= samples.Length;
         double a0 = GoertzelEnergy.Estimate(samples, mean, sampleRate, FdmToneMixer.ChannelABit0Frequency);
         double a1 = GoertzelEnergy.Estimate(samples, mean, sampleRate, FdmToneMixer.ChannelABit1Frequency);
         double b0 = GoertzelEnergy.Estimate(samples, mean, sampleRate, FdmToneMixer.ChannelBBit0Frequency);
         double b1 = GoertzelEnergy.Estimate(samples, mean, sampleRate, FdmToneMixer.ChannelBBit1Frequency);
-        return new(Decide(a0, a1, samples.Length / (double)sampleRate), Decide(b0, b1, samples.Length / (double)sampleRate));
+        return new(Decide(a0, a1, duration, windowA), Decide(b0, b1, duration, windowB));
     }
 
-    private BfskDetectionResult Decide(double energy0, double energy1, double duration)
+    private BfskDetectionResult Decide(double energy0, double energy1, double duration, ToneWindow window)
     {
         double strongest = Math.Max(energy0, energy1);
         double weakest = Math.Min(energy0, energy1);
         var diagnostics = new FdmDecisionDiagnostics(duration, MinimumDurationSeconds, MinimumToneEnergy, MinimumEnergyRatio,
             true, strongest >= MinimumToneEnergy, strongest < MinimumToneEnergy ? null : strongest >= MinimumEnergyRatio * weakest);
-        BfskDetectionResult Result(int? bit, string reason) => new(energy0, energy1, bit, reason) { FdmDiagnostics = diagnostics };
+        BfskDetectionResult Result(int? bit, string reason) => new(energy0, energy1, bit, reason)
+        { Window = window, FdmDiagnostics = diagnostics };
         if (strongest < MinimumToneEnergy)
             return Result(null, "Canal ausente o demasiado débil.");
         if (strongest < MinimumEnergyRatio * weakest)

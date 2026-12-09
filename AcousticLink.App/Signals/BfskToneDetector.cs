@@ -3,6 +3,9 @@ namespace AcousticLink.App.Signals;
 public sealed record BfskDetectionResult(double Energy0, double Energy1, int? Bit, string Reason)
 {
     public FdmDecisionDiagnostics? FdmDiagnostics { get; init; }
+    public ToneWindow? Window { get; init; }
+    internal bool? BfskEnergyAccepted { get; init; }
+    public SymbolEvidence Evidence => new(Energy0, Energy1, FdmDiagnostics?.EnergyAccepted ?? BfskEnergyAccepted);
 }
 
 public sealed class BfskToneDetector
@@ -31,6 +34,7 @@ public sealed class BfskToneDetector
     {
         if (sampleRate <= 2 * BfskToneGenerator.Bit1Frequency)
             throw new ArgumentOutOfRangeException(nameof(sampleRate), "La tasa debe superar el doble de 1900 Hz.");
+        var window = new ToneWindow(sampleRate, samples.Length, BfskToneGenerator.Bit0Frequency, BfskToneGenerator.Bit1Frequency);
         double mean = 0;
         foreach (float value in samples)
         {
@@ -38,7 +42,7 @@ public sealed class BfskToneDetector
             mean += value;
         }
         if (samples.Length / (double)sampleRate < MinimumDurationSeconds)
-            return new(0, 0, null, "Fragmento insuficiente.");
+            return new(0, 0, null, "Fragmento insuficiente.") { Window = window };
         mean /= samples.Length;
         double power = 0;
         foreach (float value in samples) power += (value - mean) * (value - mean);
@@ -46,15 +50,19 @@ public sealed class BfskToneDetector
 
         double energy0 = GoertzelEnergy.Estimate(samples, mean, sampleRate, BfskToneGenerator.Bit0Frequency);
         double energy1 = GoertzelEnergy.Estimate(samples, mean, sampleRate, BfskToneGenerator.Bit1Frequency);
-        if (Math.Sqrt(power) < MinimumRms)
-            return new(energy0, energy1, null, "Señal demasiado débil o silencio.");
         double strongest = Math.Max(energy0, energy1);
         double weakest = Math.Min(energy0, energy1);
+        bool rmsAccepted = Math.Sqrt(power) >= MinimumRms;
+        bool toneAccepted = strongest >= MinimumToneFraction * power;
+        BfskDetectionResult Result(int? bit, string reason) => new(energy0, energy1, bit, reason)
+        { Window = window, BfskEnergyAccepted = rmsAccepted && toneAccepted };
+        if (!rmsAccepted)
+            return Result(null, "Señal demasiado débil o silencio.");
         if (strongest < MinimumEnergyRatio * weakest)
-            return new(energy0, energy1, null, "Ambigua: energías similares en ambos tonos.");
-        if (strongest < MinimumToneFraction * power)
-            return new(energy0, energy1, null, "No hay suficiente energía concentrada en un tono BFSK.");
-        return new(energy0, energy1, energy0 > energy1 ? 0 : 1, "Tono BFSK identificado.");
+            return Result(null, "Ambigua: energías similares en ambos tonos.");
+        if (!toneAccepted)
+            return Result(null, "No hay suficiente energía concentrada en un tono BFSK.");
+        return Result(energy0 > energy1 ? 0 : 1, "Tono BFSK identificado.");
     }
 
 }

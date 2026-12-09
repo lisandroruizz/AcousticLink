@@ -24,8 +24,8 @@ public sealed class IncrementalFdmTextReceiver : IIncrementalTextReceiver
     private readonly int rate;
     private readonly bool hamming, erasures, lockFirstHeader;
     private readonly FdmFrameSynchronizer.HeaderSearch search;
-    private readonly FdmSequenceDecoder decoder = new();
-    private readonly FdmTextReceiver receiver = new();
+    private readonly FdmSequenceDecoder decoder;
+    private readonly FdmTextReceiver receiver;
     private readonly List<BfskSymbolResult> a = [], b = [];
     private FdmSynchronizationResult? synchronization;
     private FdmTextChannelResult? resultA, resultB;
@@ -38,10 +38,13 @@ public sealed class IncrementalFdmTextReceiver : IIncrementalTextReceiver
     public LiveFdmReception? Current { get; private set; }
 
     public IncrementalFdmTextReceiver(int sampleRate, bool useHamming = false, bool recoverErasures = false,
-        int maximumSeconds = 30, bool lockFirstHeader = false)
+        int maximumSeconds = 30, bool lockFirstHeader = false, FdmFrameSynchronizer? synchronizer = null)
     {
         if (maximumSeconds is < 1 or > 30) throw new ArgumentOutOfRangeException(nameof(maximumSeconds));
-        search = new FdmFrameSynchronizer().CreateHeaderSearch(sampleRate);
+        synchronizer ??= new();
+        search = synchronizer.CreateHeaderSearch(sampleRate);
+        decoder = synchronizer.Decoder;
+        receiver = new(synchronizer);
         this.lockFirstHeader = lockFirstHeader; rate = sampleRate; hamming = useHamming; erasures = useHamming && recoverErasures;
         samples = new float[checked(rate * maximumSeconds)];
     }
