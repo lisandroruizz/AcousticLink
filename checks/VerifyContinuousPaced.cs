@@ -32,6 +32,8 @@ var thread = new Thread(() =>
         {
             var session = Activator.CreateInstance(type, true)!;
             type.GetField("IsBfsk")!.SetValue(session, bfsk);
+            if (!bfsk && Environment.GetEnvironmentVariable("ACOUSTICLINK_ADVANCED_SYNC") == "1")
+                type.GetField("FdmCriterion")!.SetValue(session, FdmSynchronizationCriterion.Advanced);
             type.GetField("Diagnostics")!.SetValue(session, new ReceiverSessionDiagnostics(bfsk ? "BFSK" : "FDM", "Audio digital sintético temporizado", true, bfsk, acousticSource: false));
             typeof(MainWindow).GetField("continuousListening", flags)!.SetValue(window, session);
             var worker = (Task)Call("ListenWorkerAsync", session, false, false)!;
@@ -62,7 +64,13 @@ var thread = new Thread(() =>
                 int chunkSize = burst && at >= 48000 && at < 52800 ? 960 : blockSize;
                 var block = audio.AsSpan(at, Math.Min(chunkSize, audio.Length - at)).ToArray();
                 try { Call("EnqueueContinuousSamples", session, block, 48000); }
-                catch (TargetInvocationException ex) { throw new InvalidOperationException($"{name}: rechazo al bloque {blocks}: {ex.InnerException?.Message}", ex); }
+                catch (TargetInvocationException ex)
+                {
+                    Console.WriteLine(Call("DescribeContinuousProgress", session));
+                    loadCancellation.Cancel();
+                    loadTask.GetAwaiter().GetResult();
+                    throw new InvalidOperationException($"{name}: rechazo al bloque {blocks}: {ex.InnerException?.Message}", ex);
+                }
                 at += block.Length;
                 blocks++;
                 if (refreshUi && blocks % Math.Max(1, 100 / cadenceMs) == 0) Call("RefreshCapture");

@@ -6,12 +6,16 @@
 
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using AcousticLink.App;
+using AcousticLink.App.Audio;
+using AcousticLink.App.Experiments;
+using AcousticLink.App.Signals;
 using AcousticLink.App.Visualization;
 
 Exception? failure = null;
@@ -30,6 +34,7 @@ var thread = new Thread(() =>
         };
         ((CheckBox)window.FindName("AutoListenCheckBox")).IsChecked = false;
         window.Show();
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         ((TabControl)window.FindName("MainSectionsTabs")).SelectedIndex = 3;
         var tools = (TabControl)window.FindName("AnalysisTools");
         tools.SelectedItem = window.FindName("AcousticSimulationTab");
@@ -143,6 +148,33 @@ var thread = new Thread(() =>
         criterion.BringIntoView();
         Pump();
         Snapshot("simulacion-pareada-1093");
+
+        Find<ComboBox>("Preset").SelectedIndex = 5;
+        Find<TextBox>("Seed").Text = "1447";
+        criterion.SelectedIndex = 5;
+        Click("RunButton");
+        WaitUntil(() => run.IsEnabled);
+        Require(trials.Items.Count == 3 && Find<ComboBox>("GroupSelector").Items.Count == 3, "Comparación de tres criterios.");
+        trials.SelectedIndex = 2;
+        Require(Find<TextBlock>("TrialOutcome").Text.StartsWith("2/2 mensajes validados") &&
+            Find<TextBlock>("TrialDetails").Text.Contains("posiciones finas") &&
+            Find<StackPanel>("ReceptionRows").Children.OfType<Border>().Select(border => border.Child).OfType<StackPanel>().Any(row =>
+                row.Children.OfType<TextBlock>().Any(t => t.Text.Contains("marcador 11010011"))),
+            "Avanzado muestra resultado validado, correlación, cobertura y marcador por canal.");
+        window.Width = 1366;
+        window.Height = 768;
+        Find<Expander>("AggregateSection").IsExpanded = false;
+        Find<ScrollViewer>("ResultsScroll").ScrollToTop();
+        Pump();
+        Snapshot("simulacion-avanzada-1366");
+        window.Width = 1366 / 1.25;
+        window.Height = 768 / 1.25;
+        Pump();
+        Snapshot("simulacion-avanzada-1093");
+        window.Width = 820;
+        window.Height = 600;
+        Pump();
+        Snapshot("simulacion-avanzada-820");
         criterion.SelectedIndex = 0;
 
         Find<ComboBox>("Preset").SelectedIndex = 9;
@@ -157,6 +189,47 @@ var thread = new Thread(() =>
         window.Height = 768;
         Pump();
         Snapshot("simulacion-sin-sincronizacion-1366");
+
+        var sections = (TabControl)window.FindName("MainSectionsTabs");
+        sections.SelectedIndex = 2;
+        var receiverCriterion = (ComboBox)window.FindName("FdmReceiveCriterion");
+        Require(receiverCriterion.SelectedIndex == 0, "Referencia predeterminada en Receptor.");
+        receiverCriterion.SelectedIndex = 2;
+        var receiverTabs = (TabControl)window.FindName("ReceiverInspectorTabs");
+        receiverTabs.SelectedIndex = 0;
+        receiverCriterion.BringIntoView();
+        Pump();
+        Require(receiverCriterion.IsVisible && receiverCriterion.IsEnabled, "El selector avanzado se puede usar en FDM.");
+        Snapshot("receptor-criterio-1366");
+        var configuration = AcousticScenarioPresets.All.Single(p => p.Name == "Reverberación").Channel;
+        var samples = new FdmBitstreamGenerator().GenerateTextFrames("Hola", "Mundo");
+        var degraded = new AcousticChannelSimulator().Apply(samples, 48000, configuration, 1447).Samples;
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        object Field(string name) => typeof(MainWindow).GetField(name, flags)!.GetValue(window)!;
+        void Call(string name, params object[] parameters) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(window, parameters);
+        var path = Path.Combine(Path.GetTempPath(), $"reverberacion-1447-{Guid.NewGuid():N}.wav");
+        try
+        {
+            AcousticSimulationExport.SaveWav(path, degraded, 48000);
+            ((AudioRecordingSelection)Field("audioSelection")).ImportWav(path);
+            Call("InvalidateAudioAnalysis");
+            Call("RefreshCapture");
+            Call("ReceiveFdmText_Click", window, new RoutedEventArgs());
+            WaitUntil(() => !(bool)Field("analyzing"));
+        }
+        finally { File.Delete(path); }
+        var reception = (ReceptionView)window.FindName("ReceptionAView");
+        ((TabControl)window.FindName("ReceiverTools")).SelectedIndex = 0;
+        receiverTabs.SelectedIndex = 1;
+        var detailTabs = (TabControl)window.FindName("ReceiverDetailTabs");
+        if (detailTabs.SelectedItem is TabItem { Content: ScrollViewer { Content: StackPanel detail } })
+            detail.Children.OfType<Expander>().First().IsExpanded = true;
+        var animation = Stopwatch.StartNew();
+        WaitUntil(() => animation.ElapsedMilliseconds >= 200);
+        Require(reception.DiagnosticText.Contains("marcador 11010011") && reception.Result is { CrcValid: true, Text: "Hola" } &&
+            ((ReceptionView)window.FindName("ReceptionBView")).Result is { CrcValid: true, Text: "Mundo" },
+            "Analizar WAV usa el selector del Receptor y el inspector muestra evidencia de cabecera junto a su CRC.");
+        Snapshot("receptor-correlacion-1366");
 
         void Snapshot(string name)
         {
