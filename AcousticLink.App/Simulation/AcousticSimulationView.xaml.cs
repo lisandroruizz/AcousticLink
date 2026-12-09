@@ -48,6 +48,8 @@ public partial class AcousticSimulationView : UserControl
     internal void AttachWindowLifetime(CancellationToken token) => windowLifetime = token;
 
     private bool IsFdm => Mode.SelectedIndex == 1;
+    private TransmissionTiming Timing => TransmissionTiming.For(IsFdm && SimulationTimingCombo?.SelectedIndex == 1
+        ? TransmissionProfile.Robust : TransmissionProfile.Standard);
     private AcousticSimulationTrial? SelectedTrial => (TrialSelector.SelectedItem as TrialChoice)?.Trial;
 
     private void ResetSettings()
@@ -60,6 +62,7 @@ public partial class AcousticSimulationView : UserControl
         FdmCriterion.SelectedIndex = 0;
         SimulationDetectionMode.SelectedIndex = 0;
         SimulationCentralWindow.SelectedIndex = 0;
+        SimulationTimingCombo.SelectedIndex = 0;
         Seed.Text = "42";
         Repetitions.Text = "3";
         Sweep.SelectedIndex = 0;
@@ -117,6 +120,11 @@ public partial class AcousticSimulationView : UserControl
         if (FdmFields is null || Recover is null) return;
         FdmFields.Visibility = IsFdm ? Visibility.Visible : Visibility.Collapsed;
         Recover.IsEnabled = Hamming.IsChecked == true;
+        if (SimulationTimingCombo is null) return;
+        SimulationTimingCombo.IsEnabled = IsFdm;
+        SimulationWindow60.Content = $"60 % · {Timing.WindowMilliseconds(SymbolWindow.Central60)} ms";
+        SimulationWindow40.Content = $"40 % · {Timing.WindowMilliseconds(SymbolWindow.Central40)} ms";
+        SimulationWindow80.Content = $"80 % · {Timing.WindowMilliseconds(SymbolWindow.Central80)} ms";
     }
 
     private void Noise_Changed(object sender, SelectionChangedEventArgs e) => UpdateNoiseFields();
@@ -185,6 +193,7 @@ public partial class AcousticSimulationView : UserControl
             FdmCriterion.SelectedIndex = request.StrictFdm ? 3 : request.AdvancedFdm ? 4 : request.SoftFdm ? 1 : 0;
             SimulationDetectionMode.SelectedIndex = (int)request.DetectionMode;
             SimulationCentralWindow.SelectedIndex = SymbolWindows.SelectionIndex(request.CentralWindow);
+            SimulationTimingCombo.SelectedIndex = (int)request.TransmissionProfile;
             Seed.Text = request.Seed.ToString(CultureInfo.CurrentCulture);
             Repetitions.Text = "1";
             Sweep.SelectedIndex = 0;
@@ -231,6 +240,7 @@ public partial class AcousticSimulationView : UserControl
             DetectionMode = SimulationDetectionMode.SelectedIndex is 1 or 2
                 ? (DetectionMode)SimulationDetectionMode.SelectedIndex : DetectionMode.Fixed,
             CentralWindow = SymbolWindows.FromSelection(SimulationCentralWindow.SelectedIndex),
+            TransmissionProfile = Timing.Profile,
             Background = noise == AcousticNoiseKind.Wav ? background : null
         };
     }
@@ -427,10 +437,13 @@ public partial class AcousticSimulationView : UserControl
         string target = r.Channel.NoiseKind == AcousticNoiseKind.None ? "" :
             r.Channel.NoiseLevel == AcousticNoiseLevel.TargetSnr ? $" · SNR objetivo {r.Channel.TargetSnrDb:0.##} dB" :
             $" · RMS de ruido objetivo {r.Channel.FixedNoiseRms:G4}";
-        TrialInfo.Text = $"Escenario base: {r.Scenario} · {r.Mode.ToString().ToUpperInvariant()} · {protection}{syncMode} · {DetectorLabel(r.DetectionMode)} · ventana {(int)r.CentralWindow} ms\n" +
+        var timing = TransmissionTiming.For(r.TransmissionProfile);
+        int centralMs = timing.WindowMilliseconds(r.CentralWindow);
+        int symbolMs = (int)(timing.SymbolSeconds * 1000);
+        TrialInfo.Text = $"Escenario base: {r.Scenario} · {r.Mode.ToString().ToUpperInvariant()} · {timing.Label} · {protection}{syncMode} · {DetectorLabel(r.DetectionMode)} · ventana {centralMs} ms\n" +
             $"{noise}{target} · SNR digital obtenida {snr}";
         TrialDetails.Text =
-            $"{trial.SampleRate:N0} Hz · símbolo 100 ms · emisión {m.OriginalSeconds:0.###} s · observación {m.ObservedSeconds:0.###} s\n" +
+            $"{trial.SampleRate:N0} Hz · símbolo {symbolMs} ms · emisión {m.OriginalSeconds:0.###} s · observación {m.ObservedSeconds:0.###} s\n" +
             $"RMS original {m.OriginalRms:G4} · degradado {m.ObservedRms:G4}\n" +
             $"RMS de señal lineal {m.SignalRms:G4} · ruido continuo {m.NoiseRms:G4}\n" +
             $"Potencia de señal {m.SignalPower:G4} · ruido continuo {m.NoisePower:G4}\n" +
@@ -450,8 +463,8 @@ public partial class AcousticSimulationView : UserControl
                 $" · RMS ambiental configurado {calibration.EnvironmentalNoiseRms:G4} · {calibration.Elapsed.TotalMilliseconds:0.0} ms\n" +
                 trial.DetectionStatus;
             foreach (var carrier in calibration.Profile.Carriers)
-                TrialDetails.Text += $"\n{carrier.Frequency:0} Hz · ruido 100/{(int)r.CentralWindow} ms {carrier.Full.Median:G4}/{carrier.Central.Median:G4}" +
-                    $" · umbral 100/{(int)r.CentralWindow} ms {carrier.FullThreshold?.ToString("G4") ?? "—"}/{carrier.CentralThreshold?.ToString("G4") ?? "—"}" +
+                TrialDetails.Text += $"\n{carrier.Frequency:0} Hz · ruido {symbolMs}/{centralMs} ms {carrier.Full.Median:G4}/{carrier.Central.Median:G4}" +
+                    $" · umbral {symbolMs}/{centralMs} ms {carrier.FullThreshold?.ToString("G4") ?? "—"}/{carrier.CentralThreshold?.ToString("G4") ?? "—"}" +
                     $" · respuesta {carrier.Tone?.RelativeResponse.ToString("G4") ?? "—"} · {carrier.Central.Status}";
         }
         foreach (var channel in trial.Channels)
@@ -645,7 +658,8 @@ public partial class AcousticSimulationView : UserControl
         if (preview is not { Run: var run } || !ReferenceEquals(preview.Selection, SelectedTrial)) return;
         await ExportAsync("Audio WAV (*.wav)|*.wav",
             original ? "acousticlink-original.wav" : "acousticlink-degradada.wav",
-            path => AcousticSimulationExport.SaveWav(path, original ? run.Original : run.Degraded, run.Trial.SampleRate));
+            path => AcousticSimulationExport.SaveWav(path, original ? run.Original : run.Degraded, run.Trial.SampleRate,
+                run.Trial.Request.TransmissionProfile));
     }
 
     private async Task ExportAsync(string filter, string name, Action<string> export)

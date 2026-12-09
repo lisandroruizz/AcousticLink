@@ -15,7 +15,8 @@ public static class ComparisonHistory
     {
         var trials = JsonSerializer.Deserialize(File.ReadAllText(path, Encoding.UTF8), ComparisonHistoryJsonContext.Default.ListComparisonTrial)
             ?? throw new InvalidDataException("Historial vacío o inválido.");
-        if (trials.Any(t => string.IsNullOrWhiteSpace(t.Id) || t.SampleRate <= 0 || t.Channels is null || t.Spectrum is null))
+        if (trials.Any(t => string.IsNullOrWhiteSpace(t.Id) || t.SampleRate <= 0 || t.Channels is null || t.Spectrum is null ||
+            !Enum.IsDefined(t.TransmissionProfile) || t.Mode == ExperimentMode.Bfsk && t.TransmissionProfile != Signals.TransmissionProfile.Standard))
             throw new InvalidDataException("El historial contiene un ensayo incompleto.");
         return trials;
     }
@@ -71,7 +72,8 @@ public static class ComparisonHistory
             CsvText.Safe(t.AmplitudeDescription), I(total ? t.ExpectedFrames > 0 ? usefulExpected : null : c!.ExpectedMessage.Length > 0 ? usefulExpected : null),
             I(total ? t.ExpectedFrames > 0 ? usefulDelivered : null : c!.ExpectedMessage.Length > 0 ? usefulDelivered : null), I(bits > 0 ? header : null),
             I(bits > 0 ? control : null), I(bits > 0 ? hamming : null), I(bits > 0 ? padding : null),
-            I(bits > 0 ? bits : null), N(total ? t.NominalAggregateBitsPerSecond : 10), N(channelRate),
+            I(bits > 0 ? bits : null), N(total ? t.NominalAggregateBitsPerSecond :
+                1 / Signals.TransmissionTiming.For(t.TransmissionProfile).SymbolSeconds), N(channelRate),
             I(total ? t.ExpectedFrames > 0 ? t.ExpectedFrames : null : c!.ExpectedMessage.Length > 0 ? 1 : null), I(total ? t.DetectedFrames : c!.HeaderDetected ? 1 : 0),
             I(total ? t.ValidFrames : c!.Delivered ? 1 : 0), I(total ? t.CrcRejectedFrames : c!.CrcValid == false ? 1 : 0),
             I(total ? t.TruncatedFrames : c!.HeaderDetected && c.State == Protocol.FdmTextReceiveState.Truncated ? 1 : 0),

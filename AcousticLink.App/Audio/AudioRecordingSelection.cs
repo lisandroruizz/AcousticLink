@@ -18,8 +18,9 @@ public sealed class AudioRecordingSelection
     public void SelectMicrophone(CapturedAudio audio, string formatDescription, string? deviceId = null) =>
         Volatile.Write(ref current, new(audio, "Micrófono", formatDescription) { DeviceId = deviceId });
 
-    public void ImportWav(string path, CancellationToken token = default)
+    public void ImportWav(string path, CancellationToken token = default, int maximumSeconds = CapturedAudio.MaximumSeconds)
     {
+        CapturedAudio.ValidateDuration(maximumSeconds, CapturedAudio.ExtendedMaximumSeconds);
         token.ThrowIfCancellationRequested();
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         long dataBytes = ValidateRiff(file, token);
@@ -33,8 +34,8 @@ public sealed class AudioRecordingSelection
             throw new InvalidDataException("Formato WAV incoherente o tasa fuera del rango admitido de 8–192 kHz.");
         if (dataBytes == 0 || dataBytes % 4 != 0 || reader.Length != dataBytes)
             throw new InvalidDataException("El WAV no contiene una cantidad válida de muestras float32 completas.");
-        if (dataBytes / 4 > (long)format.SampleRate * CapturedAudio.MaximumSeconds)
-            throw new InvalidDataException("La grabación supera 30 segundos; no se importará parcialmente.");
+        if (dataBytes / 4 > (long)format.SampleRate * maximumSeconds)
+            throw new InvalidDataException($"La grabación supera {maximumSeconds} segundos; no se importará parcialmente.");
         var samples = new float[checked((int)(dataBytes / 4))];
         var bytes = new byte[16384];
         int position = 0;
@@ -56,7 +57,7 @@ public sealed class AudioRecordingSelection
                 samples[position++] = value;
             }
         }
-        var audio = new CapturedAudio(samples, format.SampleRate);
+        var audio = new CapturedAudio(samples, format.SampleRate, maximumSeconds);
         token.ThrowIfCancellationRequested();
         Volatile.Write(ref current, new(audio, $"WAV importado: {Path.GetFullPath(path)}",
             $"WAV mono IEEE float32 · {format.SampleRate} Hz · sin conversión ni remuestreo"));

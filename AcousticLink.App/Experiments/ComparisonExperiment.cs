@@ -36,7 +36,10 @@ public sealed record ComparisonTrial(string Id, string? PairId, DateTimeOffset A
     public int DeliveredUsefulBits => Channels.Where(c => c.MatchesReference).Sum(c => c.UsefulBits);
     public int IntendedUsefulBits => Channels.Sum(c => c.UsefulBits);
     public int TotalTransmittedBits => Channels.Sum(c => c.TransmittedBits);
-    public double NominalAggregateBitsPerSecond => Mode == ExperimentMode.Bfsk ? 10 : 20;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public TransmissionProfile TransmissionProfile { get; init; }
+    public double NominalAggregateBitsPerSecond => (Mode == ExperimentMode.Bfsk ? 1 : 2) /
+        TransmissionTiming.For(TransmissionProfile).SymbolSeconds;
     public double? EffectiveBitsPerSecond => TransmissionSeconds is > 0
         ? DeliveredUsefulBits / TransmissionSeconds.Value : null;
     public double? AcousticLatencyMilliseconds => null; // No hay marcas temporales comunes de emisión y recepción.
@@ -75,6 +78,8 @@ public static class ComparisonRules
             return "Contenido útil o cantidad de bytes diferentes.";
         if (a.NoiseSnrDb != b.NoiseSnrDb || a.CleanRms != b.CleanRms)
             return "Condiciones de ruido o potencia diferentes.";
+        if (a.TransmissionProfile != b.TransmissionProfile)
+            return "Par con distinta duración de símbolo. El contenido, la protección, el RMS objetivo y la SNR son comparables.";
         return "Comparables: contenido, protección, tasa, potencia RMS objetivo y SNR configurados iguales. " +
             "Las señales conservan distinta estructura espectral y el ruido tiene realizaciones independientes.";
     }
@@ -85,12 +90,13 @@ public sealed class ComparisonExperiment
     public const double TargetRms = 0.05;
 
     public (ComparisonTrial Bfsk, ComparisonTrial Fdm) RunPair(string id, string a, string b,
-        bool hamming, double? snrDb, int seed, FdmAmplitudeProfile profile, CancellationToken token = default)
+        bool hamming, double? snrDb, int seed, FdmAmplitudeProfile profile, CancellationToken token = default,
+        TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
     {
         if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("Indicá un identificador.");
         if (snrDb is < 0 or > 60) throw new ArgumentOutOfRangeException(nameof(snrDb), "SNR entre 0 y 60 dB.");
         var bfskModem = new BfskTextModem();
-        var fdmGenerator = new FdmBitstreamGenerator();
+        var fdmGenerator = new FdmBitstreamGenerator(transmissionProfile);
         var bfskFrames = new[] { bfskModem.Build(a, hamming), bfskModem.Build(b, hamming) };
         var fdmFrames = new FdmTextFrameBuilder().Build(a, b, hamming);
         // La señal BFSK se procesa por trama. Su duración agregada es la suma de ambas emisiones.
@@ -120,7 +126,8 @@ public sealed class ComparisonExperiment
             Spectrum(combinedBfsk, BfskToneGenerator.SampleRate, token));
         watch.Restart();
         var fdmAnalysis = new FdmExperimentAnalyzer().Analyze(fdmObserved, FdmBitstreamGenerator.SampleRate,
-            a, b, hamming, "Señal digital generada", token, profile);
+            a, b, hamming, "Señal digital generada", token, profile,
+            detection: new(DetectionMode.Fixed, null, CalibrationOrigin.Simulation, transmissionProfile: transmissionProfile));
         watch.Stop();
         var fdmChannels = new[] { ToChannel(fdmAnalysis.ChannelA, fdmFrames.ChannelA),
             ToChannel(fdmAnalysis.ChannelB, fdmFrames.ChannelB) };
@@ -130,18 +137,22 @@ public sealed class ComparisonExperiment
             fdmObserved.Length / (double)FdmBitstreamGenerator.SampleRate, watch.Elapsed.TotalMilliseconds,
             snrDb, snrDb.HasValue ? seed + 2 : null, TargetRms, Rms(fdmObserved),
             $"RMS digital limpio {TargetRms:0.###}; perfil {FdmAmplitudeProfiles.Get(profile).Label} escalado en conjunto",
-            fdmChannels, Spectrum(fdmObserved, FdmBitstreamGenerator.SampleRate, token));
+            fdmChannels, Spectrum(fdmObserved, FdmBitstreamGenerator.SampleRate, token))
+        { TransmissionProfile = transmissionProfile };
         return (bfsk, fdm);
     }
 
     public ComparisonTrial AnalyzeObserved(string id, float[] samples, int rate, ExperimentMode mode,
         ExperimentSource source, string sourceDescription, string expectedA, string expectedB,
         bool referencesKnown, bool hamming, bool recoverErasures, FdmAmplitudeProfile? profile,
-        CancellationToken token = default)
+        CancellationToken token = default, TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
     {
         if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("Indicá un identificador.");
         if (samples.Length == 0 || rate <= 0) throw new ArgumentException("Se requieren muestras y tasa válidas.");
         var watch = Stopwatch.StartNew();
+        if (mode == ExperimentMode.Bfsk) transmissionProfile = TransmissionProfile.Standard;
+        var detection = new DetectionSettings(DetectionMode.Fixed, null, CalibrationOrigin.Simulation,
+            transmissionProfile: transmissionProfile);
         IReadOnlyList<ChannelMeasurement> channels;
         if (mode == ExperimentMode.Bfsk)
         {
@@ -151,13 +162,14 @@ public sealed class ComparisonExperiment
         else if (referencesKnown)
         {
             var result = new FdmExperimentAnalyzer().Analyze(samples, rate, expectedA, expectedB, hamming,
-                sourceDescription, token, profile, recoverErasures);
+                sourceDescription, token, profile, recoverErasures, detection: detection);
             var frames = new FdmTextFrameBuilder().Build(expectedA, expectedB, hamming);
             channels = [ToChannel(result.ChannelA, frames.ChannelA), ToChannel(result.ChannelB, frames.ChannelB)];
         }
         else
         {
-            var received = new FdmTextReceiver().Receive(samples, rate, token, hamming, recoverErasures);
+            var received = new FdmTextReceiver(new FdmFrameSynchronizer(new FdmToneDetector(settings: detection)))
+                .Receive(samples, rate, token, hamming, recoverErasures);
             channels = [WithoutReference("A", received.ChannelA), WithoutReference("B", received.ChannelB)];
         }
         watch.Stop();
@@ -169,7 +181,7 @@ public sealed class ComparisonExperiment
             rate, null, samples.Length / (double)rate, watch.Elapsed.TotalMilliseconds, null, null, null, Rms(samples),
             profile.HasValue && mode == ExperimentMode.Fdm ? "Perfil declarado: " + FdmAmplitudeProfiles.Get(profile.Value).Label :
                 "Amplitud de emisión desconocida; RMS del audio observado disponible", channels,
-            Spectrum(samples, rate, token));
+            Spectrum(samples, rate, token)) { TransmissionProfile = transmissionProfile };
     }
 
     private static ChannelMeasurement AnalyzeBfskChannel(float[] samples, int rate, string? expected,

@@ -50,8 +50,8 @@ public sealed class CarrierEnergyMap
     public static CarrierEnergyMap Analyze(MonitorSignal signal, CancellationToken token = default)
     {
         if (signal.SampleRate <= Frequencies[^1] * 2) throw new ArgumentException("La tasa debe superar el doble de 3700 Hz.");
-        if (signal.Samples.IsEmpty || signal.Samples.Length > (long)signal.SampleRate * CapturedAudio.MaximumSeconds)
-            throw new ArgumentException("El monitor admite audio no vacío de hasta 30 segundos.");
+        if (signal.Samples.IsEmpty || signal.Samples.Length > (long)signal.SampleRate * CapturedAudio.ExtendedMaximumSeconds)
+            throw new ArgumentException($"El monitor admite audio no vacío de hasta {CapturedAudio.ExtendedMaximumSeconds} segundos.");
         var samples = signal.Samples.Span;
         double peak = 0;
         for (int i = 0; i < samples.Length; i++)

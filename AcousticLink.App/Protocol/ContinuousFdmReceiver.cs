@@ -35,8 +35,9 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
     private readonly int rate;
     private readonly bool hamming, erasures;
     private readonly FdmFrameSynchronizer synchronizer;
-    private double OverlapSeconds => synchronizer.Criterion == FdmSynchronizationCriterion.Advanced ? 2.8 : 2.6;
-    private float[] buffer;
+    private double OverlapSeconds => (synchronizer.Criterion == FdmSynchronizationCriterion.Advanced ? 2.8 : 2.6)
+        * synchronizer.Timing.Scale;
+    private readonly float[] buffer;
     private int count;
     private long origin, nextId;
     private long previousHeaderStarts;
@@ -61,9 +62,10 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         SessionId = sessionId ?? Guid.NewGuid();
         this.synchronizer = synchronizer ?? new();
         rate = sampleRate; hamming = useHamming; erasures = useHamming && recoverErasures;
-        reader = NewReader(); buffer = new float[checked(rate * 30)];
+        reader = NewReader(); buffer = new float[checked(rate * this.synchronizer.Timing.BufferSeconds)];
     }
-    private IncrementalFdmTextReceiver NewReader() => new(rate, hamming, erasures, lockFirstHeader: true, synchronizer: synchronizer);
+    private IncrementalFdmTextReceiver NewReader() => new(rate, hamming, erasures, synchronizer.Timing.BufferSeconds,
+        lockFirstHeader: true, synchronizer: synchronizer);
     public void Append(ReadOnlySpan<float> samples, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
@@ -85,7 +87,7 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         var sync = Current!.Result.Synchronization;
         if (sync.DataStartSeconds is not double start)
         {
-            if (count >= rate * (sync.HasPendingSearch ? 6 : 5))
+            if (count >= rate * (sync.HasPendingSearch ? 6 : 5) * synchronizer.Timing.Scale)
             {
                 int discard = count - (int)Math.Ceiling(rate * OverlapSeconds);
                 if (reader.SafeDiscardStart is int safe) discard = Math.Min(discard, safe);
@@ -110,7 +112,7 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         bool done = !Pending(Current.Result.ChannelA) && !Pending(Current.Result.ChannelB);
         double latestStart = Math.Max(sync.StartFor(true)!.Value, sync.StartFor(false)!.Value);
         int maximumSymbols = hamming ? FdmTextFrameBuilder.MaximumProtectedFrameBits : FdmTextFrameBuilder.MaximumFrameBits;
-        int maximumEnd = (int)Math.Round((latestStart + maximumSymbols * FdmSequenceDecoder.SymbolDurationSeconds) * rate);
+        int maximumEnd = (int)Math.Round((latestStart + maximumSymbols * synchronizer.Timing.SymbolSeconds) * rate);
         if (done || count >= maximumEnd)
         {
             Finish(count, token);
@@ -137,7 +139,7 @@ public sealed class ContinuousFdmReceiver : IContinuousTextReceiver
         RearmCount++;
         previousHeaderStarts = EvaluatedHeaderStarts;
         var rest = buffer.AsSpan(discard, count - discard).ToArray();
-        origin += discard; count = rest.Length; buffer = new float[rate * 30]; rest.CopyTo(buffer, 0);
+        origin += discard; count = rest.Length; rest.CopyTo(buffer, 0);
         reader = NewReader(); nextHeader = null; nextHeaderOffset = 0;
         if (count > 0) reader.Append(rest, token);
     }

@@ -42,15 +42,16 @@ public sealed class FdmExperimentAnalyzer
     public FdmExperimentResult Analyze(ReadOnlySpan<float> samples, int sampleRate, string expectedA, string expectedB,
         bool useHamming = false, string audioSource = "Sin origen especificado", CancellationToken token = default,
         FdmAmplitudeProfile? declaredAmplitudeProfile = null, bool recoverErasures = false,
-        FdmSynchronizationCriterion criterion = FdmSynchronizationCriterion.Reference)
+        FdmSynchronizationCriterion criterion = FdmSynchronizationCriterion.Reference, DetectionSettings? detection = null)
     {
         if (declaredAmplitudeProfile.HasValue) _ = FdmAmplitudeProfiles.Get(declaredAmplitudeProfile.Value);
         var references = new FdmTextFrameBuilder().Build(expectedA, expectedB, useHamming);
         // El receptor decide sincronización y CRC a partir del audio, nunca de los textos esperados.
         recoverErasures = useHamming && recoverErasures;
-        var reception = new FdmTextReceiver(new FdmFrameSynchronizer(criterion)).Receive(samples, sampleRate, token, useHamming, recoverErasures);
+        var synchronizer = new FdmFrameSynchronizer(criterion, new FdmToneDetector(settings: detection));
+        var reception = new FdmTextReceiver(synchronizer).Receive(samples, sampleRate, token, useHamming, recoverErasures);
         return EvaluateReception(samples, sampleRate, expectedA, expectedB, useHamming, recoverErasures,
-            audioSource, declaredAmplitudeProfile, reception, token, references);
+            audioSource, declaredAmplitudeProfile, reception, token, references, synchronizer.Decoder);
     }
 
     internal static FdmExperimentResult EvaluateReception(ReadOnlySpan<float> samples, int sampleRate,
@@ -64,9 +65,10 @@ public sealed class FdmExperimentAnalyzer
         var rawB = new StringBuilder();
         if (sync.DataStartSeconds.HasValue)
         {
-            var decoder = receiverDecoder ?? new FdmSequenceDecoder();
+            var decoder = receiverDecoder ?? new FdmSequenceDecoder(new FdmToneDetector(settings:
+                new(DetectionMode.Fixed, null, CalibrationOrigin.Simulation, transmissionProfile: sync.TransmissionProfile)));
             double startA = sync.DataStartFor(true)!.Value, startB = sync.DataStartFor(false)!.Value;
-            double step = FdmSequenceDecoder.SymbolDurationSeconds * sampleRate;
+            double step = decoder.Timing.SymbolSeconds * sampleRate;
             int maximum = Math.Max(references.ChannelA.EncodedBlockBitCount, references.ChannelB.EncodedBlockBitCount);
             for (int i = 0; i < maximum; i++)
             {

@@ -13,7 +13,8 @@ public sealed record WalkthroughData(string Source, string Mode, IReadOnlyList<W
 // Proyecta resultados del módem. No codifica, demodula ni valida datos por su cuenta.
 public static class TransmissionWalkthrough
 {
-    public static WalkthroughData Transmitter(string textA, string? textB, bool hamming, float[] samples)
+    public static WalkthroughData Transmitter(string textA, string? textB, bool hamming, float[] samples,
+        double symbolSeconds = TransmissionTiming.StandardSymbolSeconds)
     {
         bool fdm = textB is not null;
         var frames = fdm ? new FdmTextFrameBuilder().Build(textA, textB!, hamming) : null;
@@ -38,8 +39,8 @@ public static class TransmissionWalkthrough
         steps.Add(new("Símbolos y frecuencias", "Seleccioná un símbolo para ver su bit, frecuencia e intervalo en el buffer digital. Se muestran hasta 16 por página.",
             channels.SelectMany(c => c.Item3.TransmittedBits.Select((bit, i) =>
                 new WalkthroughItem($"{c.Item1} · símbolo {i + 1}", $"{bit} → {CarrierEnergyMap.Frequencies[(c.Item1 == "B" ? 2 : 0) + (bit == '1' ? 1 : 0)]:0} Hz",
-                    $"{i * FdmBitstreamGenerator.SymbolDurationSeconds:0.000}–{(i + 1) * FdmBitstreamGenerator.SymbolDurationSeconds:0.000} s · {(i >= c.Item3.RealBitCount ? "relleno" : "trama")}",
-                    i * FdmBitstreamGenerator.SymbolDurationSeconds, (i + 1) * FdmBitstreamGenerator.SymbolDurationSeconds))).ToArray()));
+                    $"{i * symbolSeconds:0.000}–{(i + 1) * symbolSeconds:0.000} s · {(i >= c.Item3.RealBitCount ? "relleno" : "trama")}",
+                    i * symbolSeconds, (i + 1) * symbolSeconds))).ToArray()));
         steps.Add(new("Señal digital", "Muestras generadas para reproducción. No son una captura del micrófono.",
             new[] { new WalkthroughItem("Buffer mono", $"{samples.Length} muestras · {BfskToneGenerator.SampleRate} Hz",
                 $"{samples.Length / (double)BfskToneGenerator.SampleRate:0.000} s digitales · {(fdm ? "A+B" : "solo A")}") }));

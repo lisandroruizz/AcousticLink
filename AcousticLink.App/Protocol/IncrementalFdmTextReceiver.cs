@@ -38,15 +38,17 @@ public sealed class IncrementalFdmTextReceiver : IIncrementalTextReceiver
     public LiveFdmReception? Current { get; private set; }
 
     public IncrementalFdmTextReceiver(int sampleRate, bool useHamming = false, bool recoverErasures = false,
-        int maximumSeconds = 30, bool lockFirstHeader = false, FdmFrameSynchronizer? synchronizer = null)
+        int? maximumSeconds = null, bool lockFirstHeader = false, FdmFrameSynchronizer? synchronizer = null)
     {
-        if (maximumSeconds is < 1 or > 30) throw new ArgumentOutOfRangeException(nameof(maximumSeconds));
         synchronizer ??= new();
+        int capacitySeconds = maximumSeconds ?? synchronizer.Timing.BufferSeconds;
+        if (capacitySeconds < 1 || capacitySeconds > synchronizer.Timing.BufferSeconds)
+            throw new ArgumentOutOfRangeException(nameof(maximumSeconds));
         search = synchronizer.CreateHeaderSearch(sampleRate);
         decoder = synchronizer.Decoder;
         receiver = new(synchronizer);
         this.lockFirstHeader = lockFirstHeader; rate = sampleRate; hamming = useHamming; erasures = useHamming && recoverErasures;
-        samples = new float[checked(rate * maximumSeconds)];
+        samples = new float[checked(rate * capacitySeconds)];
     }
 
     public LiveFdmReception Append(ReadOnlySpan<float> added, CancellationToken token = default)
@@ -129,7 +131,7 @@ public sealed class IncrementalFdmTextReceiver : IIncrementalTextReceiver
         return count < (hamming ? original / 4 * 7 : original);
     }
     private bool Ready(FdmTextChannelResult result, int count, double start) => Needs(result, count) &&
-        Math.Round(start * rate + (count + 1) * FdmSequenceDecoder.SymbolDurationSeconds * rate) <= Count;
+        Math.Round(start * rate + (count + 1) * decoder.Timing.SymbolSeconds * rate) <= Count;
     private static FdmTextChannelResult MarkPending(FdmTextChannelResult channel) => channel with
     { IsReceiving = channel.State is FdmTextReceiveState.Truncated or FdmTextReceiveState.HeaderNotSynchronized };
     private static string Status(FdmTextChannelResult channel, bool final) => channel.State switch

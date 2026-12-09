@@ -35,21 +35,24 @@ public sealed class AcousticCalibrationProfile
     public int FullSamples { get; }
     public int CentralSamples { get; }
     public SymbolWindow CentralWindow { get; }
+    public TransmissionTiming Timing { get; }
     public double NominalToneAmplitude => AcousticCalibration.TestAmplitude;
     public IReadOnlyList<CarrierCalibration> Carriers { get; }
 
     internal AcousticCalibrationProfile(CalibrationMode mode, CalibrationOrigin origin, string? deviceId,
         CalibrationLevel noiseLevel, CarrierCalibration[] carriers, CalibrationLevel? toneLevel = null,
-        double? toneStartSeconds = null, SymbolWindow centralWindow = SymbolWindow.Central60)
+        double? toneStartSeconds = null, SymbolWindow centralWindow = SymbolWindow.Central60,
+        TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
     {
         Mode = mode;
         Origin = origin;
         DeviceId = deviceId;
         CreatedAtUtc = DateTimeOffset.UtcNow;
         NoiseLevel = noiseLevel;
-        FullSamples = (int)Math.Round(SampleRate * FdmSequenceDecoder.SymbolDurationSeconds);
+        Timing = TransmissionTiming.For(transmissionProfile);
+        FullSamples = (int)Math.Round(SampleRate * Timing.SymbolSeconds);
         CentralWindow = centralWindow;
-        CentralSamples = SymbolWindows.CalibrationSampleCount(centralWindow, SampleRate);
+        CentralSamples = SymbolWindows.CalibrationSampleCount(centralWindow, SampleRate, Timing);
         ToneLevel = toneLevel;
         ToneStartSeconds = toneStartSeconds;
         Carriers = Array.AsReadOnly(carriers);
@@ -71,7 +74,7 @@ public static class AdaptiveCalibration
 
     public static AcousticCalibrationProfile MeasureNoise(float[] samples, int rate, CalibrationMode mode,
         CalibrationOrigin origin, string? deviceId = null, CancellationToken token = default,
-        SymbolWindow centralWindow = SymbolWindow.Central60)
+        SymbolWindow centralWindow = SymbolWindow.Central60, TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
     {
         ArgumentNullException.ThrowIfNull(samples);
         if (!Enum.IsDefined(mode) || !Enum.IsDefined(origin)) throw new ArgumentException("Origen o modalidad inválidos.");
@@ -82,13 +85,16 @@ public static class AdaptiveCalibration
 
         var frequencies = AcousticCalibration.Frequencies(mode);
         bool missingInput = origin == CalibrationOrigin.Microphone && !samples.Any(v => v != samples[0]);
-        int fullLength = (int)Math.Round(rate * FdmSequenceDecoder.SymbolDurationSeconds);
+        var timing = TransmissionTiming.For(transmissionProfile);
+        if (mode == CalibrationMode.Bfsk && transmissionProfile != TransmissionProfile.Standard)
+            throw new ArgumentException("BFSK usa el perfil Estándar.", nameof(transmissionProfile));
+        int fullLength = (int)Math.Round(rate * timing.SymbolSeconds);
         var full = NoiseStatistics(samples, rate, frequencies, fullLength, missingInput, token);
-        var central = NoiseStatistics(samples, rate, frequencies, SymbolWindows.CalibrationSampleCount(centralWindow, rate),
+        var central = NoiseStatistics(samples, rate, frequencies, SymbolWindows.CalibrationSampleCount(centralWindow, rate, timing),
             missingInput, token);
         var carriers = new CarrierCalibration[frequencies.Length];
         for (int i = 0; i < frequencies.Length; i++) carriers[i] = new(frequencies[i], full[i], central[i]);
-        return new(mode, origin, deviceId, level, carriers, centralWindow: centralWindow);
+        return new(mode, origin, deviceId, level, carriers, centralWindow: centralWindow, transmissionProfile: transmissionProfile);
     }
 
     private static CarrierNoise[] NoiseStatistics(float[] samples, int rate, double[] frequencies, int length, bool missingInput,
@@ -140,11 +146,11 @@ public static class AdaptiveCalibration
         var level = AcousticCalibration.Level(samples, rate);
         if (level.DurationSeconds > 30) throw new ArgumentException("Se admiten hasta 30 segundos de tonos.", nameof(samples));
         var frequencies = AcousticCalibration.Frequencies(profile.Mode);
-        // Reutiliza los intervalos nominales de la secuencia existente. La búsqueda observa ventanas
-        // de 100 ms cada 20 ms, con origen desconocido y márgenes en el interior de cada tono.
+        // Sondea cada 20 ms con la ventana completa del perfil y conserva los márgenes relativos.
         const double hopSeconds = .02;
-        int stride = (int)Math.Round((AcousticCalibration.ToneSeconds + AcousticCalibration.GapSeconds) / hopSeconds);
-        int tone = (int)Math.Round(AcousticCalibration.ToneSeconds / hopSeconds);
+        int scale = profile.Timing.Scale;
+        int stride = (int)Math.Round((AcousticCalibration.ToneSeconds + AcousticCalibration.GapSeconds) / hopSeconds) * scale;
+        int tone = (int)Math.Round(AcousticCalibration.ToneSeconds / hopSeconds) * scale;
         int length = profile.FullSamples;
         int rows = Math.Max(0, (int)Math.Floor((samples.Length - length) / (rate * hopSeconds)) + 1);
         var energy = new double[rows, frequencies.Length];
@@ -162,14 +168,14 @@ public static class AdaptiveCalibration
         double bestScore = 0;
         var best = new CarrierResponse?[frequencies.Length];
         var current = new CarrierResponse?[frequencies.Length];
-        for (int row = 0; row + (frequencies.Length - 1) * stride + tone + 5 < rows; row++)
+        for (int row = 0; row + (frequencies.Length - 1) * stride + tone + 5 * scale < rows; row++)
         {
             token.ThrowIfCancellationRequested();
             int count = 0;
             double score = 0;
             for (int f = 0; f < frequencies.Length; f++)
             {
-                var (response, support) = EvaluateTone(energy, valid, profile.Carriers[f], f, row + f * stride, tone);
+                var (response, support) = EvaluateTone(energy, valid, profile.Carriers[f], f, row + f * stride, tone, scale);
                 current[f] = response;
                 if (!response.IsUsable) continue;
                 count++;
@@ -193,24 +199,24 @@ public static class AdaptiveCalibration
             carriers[i] = profile.Carriers[i] with { Tone = own, PowerGain = gain };
         }
         return new(profile.Mode, profile.Origin, profile.DeviceId, profile.NoiseLevel, carriers, level,
-            bestStart < 0 ? null : bestStart * hopSeconds, profile.CentralWindow);
+            bestStart < 0 ? null : bestStart * hopSeconds, profile.CentralWindow, profile.Timing.Profile);
     }
 
     private static (CarrierResponse Response, double Support) EvaluateTone(double[,] energy, bool[] valid,
-        CarrierCalibration carrier, int frequency, int start, int tone)
+        CarrierCalibration carrier, int frequency, int start, int tone, int scale)
     {
-        // Cinco ventanas separadas por 100 ms, lejos de la envolvente. La última ventana
+        // Cinco ventanas independientes, lejos de la envolvente. La última ventana
         // del espacio de guarda verifica que la portadora no sea un tono ambiental continuo.
         Span<double> values = stackalloc double[5];
         Span<double> rivals = stackalloc double[5];
         rivals.Clear();
-        int gap = start + tone + 5;
+        int gap = start + tone + 5 * scale;
         double ambient = Math.Max(carrier.Full.UpperPercentile, MinimumThreshold / NoiseMargin);
         double guard = Math.Max(ambient, energy[gap, frequency]);
         int count = 0, distinct = 0;
         for (int w = 0; w < values.Length; w++)
         {
-            int row = start + 6 + 5 * w;
+            int row = start + (6 + 5 * w) * scale;
             if (!valid[row]) continue;
             values[count] = energy[row, frequency];
             for (int f = 0; f < energy.GetLength(1); f++)

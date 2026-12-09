@@ -139,6 +139,8 @@ public partial class MainWindow
             if (comparisonHistory.Any(t => proposedIds.Contains(t.Id, StringComparer.OrdinalIgnoreCase)))
                 throw new ArgumentException("El identificador ya existe en el historial. Elegí otra serie.");
             var mode = ComparisonModeCombo.SelectedIndex == 0 ? ExperimentMode.Bfsk : ExperimentMode.Fdm;
+            var timingProfile = (generated || mode == ExperimentMode.Fdm) && ComparisonTimingCombo.SelectedIndex == 1
+                ? TransmissionProfile.Robust : TransmissionProfile.Standard;
             var source = selected?.Source.StartsWith("WAV", StringComparison.OrdinalIgnoreCase) == true
                 ? ExperimentSource.ImportedWav : ExperimentSource.Microphone;
             ComparisonRunButton.IsEnabled = false; ComparisonCancelButton.IsEnabled = true;
@@ -152,7 +154,8 @@ public partial class MainWindow
                 if (generated)
                 {
                     var pair = await Task.Run(() => new ComparisonExperiment().RunPair($"{id}-{index + 1}", a, b,
-                        hamming, snr, checked(seed + index * 3), profile ?? FdmAmplitudeProfile.Original, cancellation.Token), cancellation.Token);
+                        hamming, snr, checked(seed + index * 3), profile ?? FdmAmplitudeProfile.Original, cancellation.Token,
+                        timingProfile), cancellation.Token);
                     comparisonHistory.Add(pair.Bfsk); comparisonHistory.Add(pair.Fdm);
                 }
                 else
@@ -160,7 +163,7 @@ public partial class MainWindow
                     var trial = await Task.Run(() => new ComparisonExperiment().AnalyzeObserved($"{id}-{index + 1}",
                         selected!.Audio.GetSamples(), selected.Audio.SampleRate, mode, source, selected.Source,
                         a, b, references, hamming, recover, mode == ExperimentMode.Fdm ? profile : null,
-                        cancellation.Token), cancellation.Token);
+                        cancellation.Token, timingProfile), cancellation.Token);
                     comparisonHistory.Add(trial);
                 }
             }
@@ -198,11 +201,11 @@ public partial class MainWindow
         ComparisonCompatibilityText.Text = selected.Length == 2 ? ComparisonRules.Compatibility(selected[0], selected[1])
             : selected.Length > 2 ? "Selección múltiple: tendencias descriptivas; no se acredita equivalencia entre todos los ensayos."
             : "Ensayo individual; seleccioná su par para comparar.";
-        var groups = selected.GroupBy(t => t.Mode).ToArray();
+        var groups = selected.GroupBy(t => (t.Mode, t.TransmissionProfile));
         ComparisonSummaryText.Text = string.Join("\n", groups.Select(group =>
         {
             var s = ComparisonSummary.From(group);
-            return $"{group.Key} · n={s.Count} ensayos · {s.ValidFrames}/" +
+            return $"{group.Key.Mode} · {TransmissionTiming.For(group.Key.TransmissionProfile).Label} · n={s.Count} ensayos · {s.ValidFrames}/" +
                 (s.ExpectedFrames > 0 ? s.ExpectedFrames.ToString() : "No disponible") + " mensajes válidos / esperados\n" +
                 $"{s.DetectedFrames} cabeceras detectadas · {s.CrcRejectedFrames} CRC rechazados · {s.TruncatedFrames} truncadas\n" +
                 $"Duración digital media {(s.MeanDurationSeconds.HasValue ? $"{s.MeanDurationSeconds:0.###} s" : "No disponible")} · " +
@@ -210,7 +213,7 @@ public partial class MainWindow
                 $"BER agregada {(s.AggregateBerBefore.HasValue ? s.AggregateBerBefore.Value.ToString("0.#####") : "No disponible")}.";
         }));
         ComparisonDetailsText.Text = string.Join("\n", selected.SelectMany(t => t.Channels.Select(c =>
-            $"{t.Id} · {c.Channel}: {c.State}, CRC {(c.CrcValid is true ? "válido" : c.CrcValid is false ? "rechazado" : "no comprobado")}, " +
+            $"{t.Id} · {TransmissionTiming.For(t.TransmissionProfile).Label} · {c.Channel}: {c.State}, CRC {(c.CrcValid is true ? "válido" : c.CrcValid is false ? "rechazado" : "no comprobado")}, " +
             $"BER {(c.BerBefore.HasValue ? $"{c.BerBefore:0.#####} ({c.IncorrectBits}/{c.ComparedBits})" : "No disponible")}, " +
             $"Hamming síndromes {(c.HammingSyndromes?.ToString() ?? "No disponible")}."))) +
             "\nDuración digital = muestras emitidas / tasa solo para señal generada. El tiempo de procesamiento no mide latencia acústica. Latencia acústica: No disponible.";

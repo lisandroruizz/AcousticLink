@@ -5,7 +5,10 @@ namespace AcousticLink.App.Experiments;
 public enum CalibrationMode { Bfsk, Fdm }
 public sealed record CalibrationLevel(double Rms, double Dbfs, double Peak, double DurationSeconds, int SampleRate, bool PossibleClipping);
 public sealed record CalibrationNoise(CalibrationMode Mode, string DeviceDescription, string Source, DateTimeOffset AtUtc,
-    CalibrationLevel Level, IReadOnlyList<double> BandPowers);
+    CalibrationLevel Level, IReadOnlyList<double> BandPowers)
+{
+    public TransmissionProfile TransmissionProfile { get; init; }
+}
 public sealed record CalibrationTone(double Frequency, double NoisePower, double ReceivedPower, double? SnrDb,
     string Status);
 public sealed record CalibrationResult(CalibrationMode Mode, string Source, CalibrationLevel Level, double? StartSeconds,
@@ -16,21 +19,21 @@ public static class AcousticCalibration
     public const double ToneSeconds = 0.8;
     public const double GapSeconds = 0.2;
     public const double TestAmplitude = 0.15;
-    private const double WindowSeconds = 0.1;
     public static double[] Frequencies(CalibrationMode mode) => mode == CalibrationMode.Bfsk
         ? [BfskToneGenerator.Bit0Frequency, BfskToneGenerator.Bit1Frequency]
         : [FdmToneMixer.ChannelABit0Frequency, FdmToneMixer.ChannelABit1Frequency,
            FdmToneMixer.ChannelBBit0Frequency, FdmToneMixer.ChannelBBit1Frequency];
 
-    public static float[] Generate(CalibrationMode mode)
+    public static float[] Generate(CalibrationMode mode, TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
     {
+        int scale = TransmissionTiming.For(transmissionProfile).Scale;
         var frequencies = Frequencies(mode);
-        int toneLength = (int)(ToneSeconds * BfskToneGenerator.SampleRate);
-        int gapLength = (int)(GapSeconds * BfskToneGenerator.SampleRate);
+        int toneLength = (int)(ToneSeconds * scale * BfskToneGenerator.SampleRate);
+        int gapLength = (int)(GapSeconds * scale * BfskToneGenerator.SampleRate);
         var samples = new float[frequencies.Length * (toneLength + gapLength)];
         var generator = new BfskToneGenerator();
         for (int i = 0; i < frequencies.Length; i++)
-            generator.GenerateTone(frequencies[i], ToneSeconds, TestAmplitude).CopyTo(samples, i * (toneLength + gapLength));
+            generator.GenerateTone(frequencies[i], ToneSeconds * scale, TestAmplitude).CopyTo(samples, i * (toneLength + gapLength));
         return samples;
     }
 
@@ -59,12 +62,13 @@ public static class AcousticCalibration
     }
 
     public static CalibrationNoise MeasureNoise(float[] samples, int rate, CalibrationMode mode,
-        string device, string source, CancellationToken token = default)
+        string device, string source, CancellationToken token = default,
+        TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
     {
         ArgumentNullException.ThrowIfNull(samples);
         var level = Level(samples, rate);
         if (level.DurationSeconds < 1) throw new ArgumentException("La referencia requiere al menos un segundo de muestras reales.");
-        int window = (int)Math.Round(rate * WindowSeconds);
+        int window = (int)Math.Round(rate * TransmissionTiming.For(transmissionProfile).SymbolSeconds);
         var frequencies = Frequencies(mode);
         var powers = new double[frequencies.Length];
         int count = samples.Length / window;
@@ -75,7 +79,7 @@ public static class AcousticCalibration
             for (int f = 0; f < powers.Length; f++) powers[f] += Power(span, rate, frequencies[f]);
         }
         for (int f = 0; f < powers.Length; f++) powers[f] /= count;
-        return new(mode, device, source, DateTimeOffset.UtcNow, level, powers);
+        return new(mode, device, source, DateTimeOffset.UtcNow, level, powers) { TransmissionProfile = transmissionProfile };
     }
 
     public static CalibrationResult Analyze(float[] samples, int rate, CalibrationMode mode, CalibrationNoise noise,
@@ -87,9 +91,10 @@ public static class AcousticCalibration
         if (mode != noise.Mode || rate != noise.Level.SampleRate)
             throw new ArgumentException("La modalidad y la tasa deben coincidir con la referencia de ruido.");
         double[] frequencies = Frequencies(mode);
-        int window = (int)Math.Round(rate * WindowSeconds);
-        int toneWindows = (int)Math.Round(ToneSeconds / WindowSeconds);
-        int stride = (int)Math.Round((ToneSeconds + GapSeconds) / WindowSeconds);
+        var timing = TransmissionTiming.For(noise.TransmissionProfile);
+        int window = (int)Math.Round(rate * timing.SymbolSeconds);
+        int toneWindows = (int)Math.Round(ToneSeconds * timing.Scale / timing.SymbolSeconds);
+        int stride = (int)Math.Round((ToneSeconds + GapSeconds) * timing.Scale / timing.SymbolSeconds);
         int total = samples.Length / window;
         if (total < (frequencies.Length - 1) * stride + toneWindows)
             return new(mode, source, level, null, [], "Medición inconclusa: captura demasiado corta para la secuencia.",
@@ -151,7 +156,7 @@ public static class AcousticCalibration
             advice.Add("Diferencia orientativa de 10 dB o más entre tonos: revise orientación y respuesta de parlante/micrófono.");
         if (tones.Any(t => t.SnrDb is < 6)) advice.Add("Contraste bajo en alguna banda: reduzca fuentes de ruido y repita la referencia.");
         if (advice.Count == 0) advice.Add("No se observan advertencias iniciales; compruebe la recepción con una trama y CRC.");
-        return new(mode, source, level, bestStart * WindowSeconds, tones, "Secuencia conocida localizada; evaluación orientativa, sin validar mensajes.", advice);
+        return new(mode, source, level, bestStart * timing.SymbolSeconds, tones, "Secuencia conocida localizada; evaluación orientativa, sin validar mensajes.", advice);
     }
 
     private static double SegmentPower(double[,] powers, int frequency, int first, int count)

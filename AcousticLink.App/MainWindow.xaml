@@ -168,6 +168,12 @@
                       <Border Style="{StaticResource TransmitterStudioPanel}"><StackPanel>
                         <TextBlock x:Name="TransmitConfigurationTitle" Text="CONFIGURACIÓN FDM" Style="{StaticResource TransmitterEyebrow}"/>
                         <StackPanel x:Name="FdmProfilePanel" Margin="0,0,0,12">
+                          <TextBlock Text="Perfil de transmisión FDM" Margin="0,0,0,2"/>
+                          <ComboBox x:Name="TransmitTimingCombo" SelectedIndex="0" Style="{StaticResource InspectorSelector}"
+                                    AutomationProperties.Name="Perfil de transmisión FDM" SelectionChanged="TransmitTiming_Changed">
+                            <ComboBoxItem Content="Estándar · 100 ms"/><ComboBoxItem Content="Robusto · 200 ms"/>
+                          </ComboBox>
+                          <TextBlock Text="Elegí el mismo perfil en Emisor y Receptor." Style="{StaticResource Caption}" Margin="0,4,0,8"/>
                           <TextBlock Text="Amplitud digital por canal" Margin="0,0,0,4"/>
                           <ComboBox x:Name="FdmProfileComboBox" Style="{StaticResource InspectorSelector}" SelectionChanged="WalkthroughProfile_Changed"/>
                           <TextBlock x:Name="FdmProfileHint" Text="Los perfiles reforzados aumentan el nivel digital. Si el parlante o el micrófono distorsionan, reducí el volumen o elegí un perfil menor." Style="{StaticResource Caption}" Margin="0,6,0,0"/>
@@ -345,7 +351,7 @@
   <Separator Margin="0,4" Background="{StaticResource LineBrush}"/>
   <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><StackPanel Orientation="Horizontal">
    <TextBlock Text="DURACIÓN" Style="{StaticResource ReceiverCommandLabel}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-  <ComboBox x:Name="CaptureDurationComboBox" Style="{StaticResource InspectorSelector}" SelectedIndex="0" Width="90" Margin="0,0,12,0"><ComboBoxItem Content="10 s" Tag="10"/><ComboBoxItem Content="20 s" Tag="20"/><ComboBoxItem Content="30 s" Tag="30"/></ComboBox>
+  <ComboBox x:Name="CaptureDurationComboBox" Style="{StaticResource InspectorSelector}" SelectedIndex="0" Width="90" Margin="0,0,12,0"><ComboBoxItem Content="10 s" Tag="10"/><ComboBoxItem Content="20 s" Tag="20"/><ComboBoxItem Content="30 s" Tag="30"/><ComboBoxItem x:Name="RobustCaptureDuration" Content="60 s" Tag="60" Visibility="Collapsed"/></ComboBox>
   <Button x:Name="LoadWavButton"  Padding="12,6" Margin="0,0,4,0" Click="LoadWav_Click" AutomationProperties.Name="Abrir WAV" ToolTip="Importa una grabación sin modificar las muestras. Si falla, se conserva el audio anterior."><StackPanel Orientation="Horizontal"><ui:SymbolIcon Symbol="FolderOpen24" FontSize="16" Margin="0,0,6,0"/><TextBlock Text="Abrir WAV"/></StackPanel></Button>
   <Button x:Name="SaveCaptureButton"  IsEnabled="False" Padding="12,6" Margin="0,0,12,0" Click="SaveCapture_Click" AutomationProperties.Name="Guardar WAV" ToolTip="Guarda las muestras reales seleccionadas con su frecuencia de muestreo."><StackPanel Orientation="Horizontal"><ui:SymbolIcon Symbol="Save24" FontSize="16" Margin="0,0,6,0"/><TextBlock Text="Guardar WAV"/></StackPanel></Button>
   <Button x:Name="ReceiveFdmTextButton"  IsEnabled="False" Style="{StaticResource Primary}" Padding="12,6" Margin="0,0,4,0" Click="ReceiveFdmText_Click" AutomationProperties.Name="Analizar grabación" ToolTip="Analiza la grabación finalizada. No realiza recepción continua en tiempo real."><StackPanel Orientation="Horizontal"><ui:SymbolIcon Symbol="Search24" FontSize="16" Margin="0,0,6,0"/><TextBlock Text="Analizar grabación"/></StackPanel></Button>
@@ -384,6 +390,12 @@
     <ComboBox x:Name="ContinuousHistoryComboBox" DisplayMemberPath="Label" SelectionChanged="ContinuousHistory_Changed" ToolTip="Historial acotado; seleccionar no detiene la escucha"/>
     <Button Content="Volver a la escucha en vivo" Click="ContinuousLive_Click" Margin="0,4,0,10"/>
     <TextBlock Text="RECEPCIÓN" Style="{StaticResource InspectorHeading}"/>
+    <TextBlock Text="Perfil de transmisión FDM" Margin="0,4,0,2"/>
+    <ComboBox x:Name="ReceiveTimingCombo" SelectedIndex="0" Style="{StaticResource InspectorSelector}"
+              AutomationProperties.Name="Perfil de transmisión esperado" SelectionChanged="ReceiveTiming_Changed"
+              ToolTip="Elegí el mismo perfil que el Emisor. BFSK usa 100 ms.">
+      <ComboBoxItem Content="Estándar · 100 ms"/><ComboBoxItem Content="Robusto · 200 ms"/>
+    </ComboBox>
     <TextBlock Text="Criterio de sincronización FDM" Margin="0,4,0,2"/>
     <ComboBox x:Name="FdmReceiveCriterion" SelectedIndex="0" Style="{StaticResource InspectorSelector}"
               AutomationProperties.Name="Criterio de sincronización FDM"
@@ -402,9 +414,9 @@
     <ComboBox x:Name="ReceiverCentralWindow" SelectedIndex="0" Style="{StaticResource InspectorSelector}"
               AutomationProperties.Name="Ventana central de recepción" SelectionChanged="ReceiverDetectionMode_Changed"
               ToolTip="Se fija al iniciar la recepción. Los modos adaptativos requieren un perfil de la misma ventana.">
-      <ComboBoxItem Content="60 ms · referencia"/>
-      <ComboBoxItem Content="40 ms · experimental"/>
-      <ComboBoxItem Content="80 ms · experimental"/>
+      <ComboBoxItem x:Name="ReceiverWindow60" Content="60 % · 60 ms"/>
+      <ComboBoxItem x:Name="ReceiverWindow40" Content="40 % · 40 ms"/>
+      <ComboBoxItem x:Name="ReceiverWindow80" Content="80 % · 80 ms"/>
     </ComboBox>
     <CheckBox x:Name="ReceiverWavCalibrationConfirmed" Visibility="Collapsed" Margin="0,5,0,0"
               Content="Este WAV comparte las condiciones del perfil" ToolTip="Confirmá la procedencia del archivo, el dispositivo y la ganancia usada."
@@ -419,7 +431,7 @@
     <Expander Header="Diagnóstico de sesión"><TextBlock x:Name="LiveReceptionStatusText" Text="Recepción manual" Foreground="#AABBD0" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8"/></Expander>
     <Expander Header="Diagnóstico de escucha continua"><StackPanel>
       <TextBlock Text="Los tiempos, la cola y el motivo de rechazo están en Receptor → Sesión." TextWrapping="Wrap" Margin="0,0,0,6"/>
-      <Button Content="Guardar segmento observado como WAV" Click="SaveContinuousSegment_Click" ToolTip="Guarda solo las muestras del segmento visible en el monitor del Receptor (hasta 30 s), para importarlas y comparar con recepción manual. No guarda la sesión completa."/>
+      <Button Content="Guardar segmento observado como WAV" Click="SaveContinuousSegment_Click" ToolTip="Guarda las muestras del segmento visible en el monitor del Receptor, hasta el límite del perfil temporal."/>
       <TextBlock x:Name="ContinuousSaveNoteText" TextWrapping="Wrap" FontSize="12"/>
     </StackPanel></Expander>
     <Separator Margin="0,12"/><TextBlock Text="FUENTE SELECCIONADA" Style="{StaticResource InspectorHeading}"/>
@@ -455,7 +467,13 @@
    <TextBlock Text="Referencia B" Margin="0,8,0,0"/><TextBox x:Name="ExperimentExpectedBTextBox" Text="Mundo"/>
    <ui:ToggleSwitch x:Name="ExperimentHammingCheckBox" Content="Hamming (7,4)" IsChecked="False" Margin="0,12,0,6"/>
    <ui:ToggleSwitch x:Name="RecoverExperimentErasuresCheckBox" Content="Recuperar borrados (?)" IsChecked="False" IsEnabled="False"/>
-   <TextBlock Text="Perfil FDM declarado" Margin="0,12,0,4"/><ComboBox x:Name="ExperimentProfileComboBox" Style="{StaticResource InspectorSelector}"/>
+   <TextBlock Text="Perfil de amplitud FDM declarado" Margin="0,12,0,4"/><ComboBox x:Name="ExperimentProfileComboBox" Style="{StaticResource InspectorSelector}"/>
+   <TextBlock Text="Perfil de transmisión FDM" Margin="0,8,0,2"/>
+   <ComboBox x:Name="AnalysisTimingCombo" SelectedIndex="{Binding SelectedIndex, ElementName=ReceiveTimingCombo, Mode=TwoWay}"
+             Style="{StaticResource InspectorSelector}" AutomationProperties.Name="Perfil temporal en Análisis"
+             ToolTip="Comparte la selección del Receptor.">
+     <ComboBoxItem Content="Estándar · 100 ms"/><ComboBoxItem Content="Robusto · 200 ms"/>
+   </ComboBox>
    <TextBlock Text="Las referencias solo se usan para medir; nunca reconstruyen el mensaje." Foreground="#AABBD0" FontSize="12" Margin="0,12"/>
    <TextBlock Text="{Binding Text, ElementName=AudioSourceText}" FontSize="12"/>
   </StackPanel></ScrollViewer></Border>
@@ -504,6 +522,10 @@
   <CheckBox x:Name="ComparisonErasureCheck" Content="Recuperar borrados (audio seleccionado)"/>
   <TextBlock Text="Perfil FDM generado / declarado" Margin="0,8,0,0"/>
   <ComboBox x:Name="ComparisonProfileCombo" ToolTip="El par generado se ajusta al mismo RMS digital. Para un WAV o micrófono, el perfil es una declaración del emisor."/>
+  <TextBlock Text="Perfil de transmisión FDM" Margin="0,6,0,2"/>
+  <ComboBox x:Name="ComparisonTimingCombo" SelectedIndex="0" AutomationProperties.Name="Perfil temporal de FDM en Comparación">
+    <ComboBoxItem Content="Estándar · 100 ms"/><ComboBoxItem Content="Robusto · 200 ms"/>
+  </ComboBox>
   <TextBlock Text="SNR de ruido blanco digital (dB)" Margin="0,8,0,0"/><TextBox x:Name="ComparisonSnrText" ToolTip="Vacío = sin ruido añadido. Entre 0 y 60 dB."/>
   <TextBlock Text="Semilla" Margin="0,8,0,0"/><TextBox x:Name="ComparisonSeedText" Text="42"/>
   <TextBlock Text="Repeticiones (1–10)" Margin="0,8,0,0"/><TextBox x:Name="ComparisonRepeatText" Text="1"/>
@@ -554,6 +576,7 @@
             <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,10"><StackPanel>
               <TextBlock Text="02  REFERENCIA DE RUIDO" FontWeight="SemiBold" Margin="0,0,0,6"/>
               <TextBlock Text="Sin emisión intencional en el receptor." Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+              <TextBlock x:Name="CalibrationTimingText" Text="Estándar · 100 ms" Style="{StaticResource Caption}"/>
               <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,6" TextWrapping="Wrap">
                 <Run Text="Ventana elegida en Receptor · "/><Run Text="{Binding SelectedItem.Content, ElementName=ReceiverCentralWindow, Mode=OneWay}"/>
               </TextBlock>

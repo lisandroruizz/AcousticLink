@@ -120,8 +120,9 @@ public partial class MainWindow
         UpdateFdmTextInfo(); if (!fdmTextsValid) { FdmTextStatusText.Text = FdmTextInfoText.Text; return; }
         string a = FdmTextATextBox.Text, b = FdmTextBTextBox.Text; bool hamming = UseHammingTransmitCheckBox.IsChecked == true; var profile = SelectedFdmProfile;
         bool bfsk = IsBfskTransmit;
+        var timing = SelectedTransmitTiming;
         bool InputStillMatches() => bfsk == IsBfskTransmit && a == FdmTextATextBox.Text &&
-            (bfsk || b == FdmTextBTextBox.Text && profile == SelectedFdmProfile) &&
+            (bfsk || b == FdmTextBTextBox.Text && profile == SelectedFdmProfile && timing == SelectedTransmitTiming) &&
             hamming == (UseHammingTransmitCheckBox.IsChecked == true);
         preparingPreview = true;
         try
@@ -138,9 +139,9 @@ public partial class MainWindow
                 return;
             }
             var frames = new FdmTextFrameBuilder().Build(a, b, hamming);
-            var samples = await Task.Run(() => fdmBitstreamGenerator.GenerateTextFrames(a, b, hamming, profile), windowLifetime.Token);
+            var samples = await Task.Run(() => new FdmBitstreamGenerator(timing.Profile).GenerateTextFrames(a, b, hamming, profile), windowLifetime.Token);
             if (closing) return;
-            RememberDetailedSignal(samples, 48000, $"Señal digital preparada · sin reproducción · {FdmAmplitudeProfiles.Get(profile).Label} · Hamming {hamming}", frames.ChannelA.TransmittedBits, frames.ChannelB.TransmittedBits, profile, frames: frames);
+            RememberDetailedSignal(samples, 48000, $"Señal digital preparada · sin reproducción · {FdmAmplitudeProfiles.Get(profile).Label} · Hamming {hamming}", frames.ChannelA.TransmittedBits, frames.ChannelB.TransmittedBits, profile, timing.SymbolSeconds, frames);
             TransmitterTools.SelectedIndex = 2;
             FdmTextStatusText.Text = InputStillMatches() ? "Vista previa preparada sin reproducir sonido." :
                 "Vista previa FDM anterior preparada. El mensaje o sus opciones cambiaron durante la preparación.";

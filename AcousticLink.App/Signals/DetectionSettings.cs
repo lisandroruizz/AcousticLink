@@ -17,9 +17,11 @@ public sealed class DetectionSettings
     public CalibrationOrigin ReceptionOrigin { get; }
     public string? DeviceId { get; }
     public SymbolWindow CentralWindow { get; }
+    public TransmissionTiming Timing { get; }
 
     public DetectionSettings(DetectionMode mode, AcousticCalibrationProfile? profile, CalibrationOrigin receptionOrigin,
-        string? deviceId = null, SymbolWindow centralWindow = SymbolWindow.Central60)
+        string? deviceId = null, SymbolWindow centralWindow = SymbolWindow.Central60,
+        TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
     {
         if (!Enum.IsDefined(mode) || !Enum.IsDefined(receptionOrigin)) throw new ArgumentException("Modo u origen inválido.");
         Mode = mode;
@@ -28,9 +30,11 @@ public sealed class DetectionSettings
         DeviceId = deviceId;
         if (!Enum.IsDefined(centralWindow)) throw new ArgumentOutOfRangeException(nameof(centralWindow));
         CentralWindow = centralWindow;
+        Timing = TransmissionTiming.For(transmissionProfile);
         if (mode == DetectionMode.Fixed) return;
         incompatibility = profile is null ? "sin perfil de calibración" :
             profile.Origin != receptionOrigin ? "origen incompatible" :
+            profile.Timing != Timing ? "perfil temporal incompatible" :
             profile.CentralWindow != centralWindow ? "ventana central incompatible" :
             receptionOrigin == CalibrationOrigin.Microphone &&
                 (string.IsNullOrWhiteSpace(deviceId) || !string.Equals(deviceId, profile.DeviceId, StringComparison.Ordinal))
@@ -65,7 +69,8 @@ public sealed class DetectionSettings
                 DetectionMode.AdaptiveNoise => Mode == DetectionMode.AdaptiveFull ? "adaptativo de ruido (tonos insuficientes)" : "adaptativo de ruido",
                 _ => "fijo (sin referencia ambiental válida)"
             };
-            string label = central?.Mode == full?.Mode ? Label(central) : $"{Label(central)} a {(int)CentralWindow} ms, {Label(full)} a 100 ms";
+            string label = central?.Mode == full?.Mode ? Label(central) :
+                $"{Label(central)} a {Timing.WindowMilliseconds(CentralWindow)} ms, {Label(full)} a {Timing.SymbolSeconds * 1000:0} ms";
             return central is { Block0: true } or { Block1: true } || full is { Block0: true } or { Block1: true }
                 ? label + " (portadora bloqueada por ruido)" : label;
         }

@@ -20,14 +20,16 @@ public static class AcousticSimulationExport
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    public static void SaveWav(string path, float[] samples, int sampleRate)
+    public static void SaveWav(string path, float[] samples, int sampleRate,
+        TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
     {
         ArgumentNullException.ThrowIfNull(samples);
+        int limit = TransmissionTiming.For(transmissionProfile).BufferSeconds;
         if (sampleRate is < 8000 or > 192000 || samples.Length == 0 ||
-            samples.Length > sampleRate * CapturedAudio.MaximumSeconds || samples.Any(s => !float.IsFinite(s)))
-            throw new ArgumentException("El WAV requiere muestras finitas y hasta 30 s a 8–192 kHz.");
+            samples.Length > sampleRate * limit || samples.Any(s => !float.IsFinite(s)))
+            throw new ArgumentException($"El WAV requiere muestras finitas y hasta {limit} s a 8–192 kHz.");
         // El escritor existente usa float32 mono. Preserva incluso valores fuera de ±1.
-        new CapturedAudio(samples, sampleRate).SaveWav(path);
+        new CapturedAudio(samples, sampleRate, limit).SaveWav(path);
     }
 
     public static void SaveConfiguration(string path, AcousticSimulationRequest request) =>
@@ -40,10 +42,14 @@ public static class AcousticSimulationExport
         var config = JsonSerializer.Deserialize<Configuration>(file, JsonOptions)
             ?? throw new InvalidDataException("Falta la configuración.");
         if (config.Schema != SchemaVersion || config.Algorithm != AcousticChannelSimulator.Version ||
-            config.SampleRate != FdmBitstreamGenerator.SampleRate || config.SymbolSeconds != FdmSequenceDecoder.SymbolDurationSeconds)
+            config.SampleRate != FdmBitstreamGenerator.SampleRate ||
+            config.SymbolSeconds is not (TransmissionTiming.StandardSymbolSeconds or 2 * TransmissionTiming.StandardSymbolSeconds))
             throw new InvalidDataException("Versión, frecuencia de muestreo o duración de símbolo incompatible.");
+        var transmissionProfile = config.SymbolSeconds == TransmissionTiming.StandardSymbolSeconds
+            ? TransmissionProfile.Standard : TransmissionProfile.Robust;
         if (config.Channel is null || string.IsNullOrWhiteSpace(config.Scenario) || !Enum.IsDefined(config.Mode) ||
             config.RecoverErasures && !config.Hamming ||
+            config.Mode == ExperimentMode.Bfsk && transmissionProfile != TransmissionProfile.Standard ||
             !AcousticSimulationExperiment.ValidCriteria(config.Mode, config.StrictFdm, config.SoftFdm, config.AdvancedFdm) ||
             !AcousticSimulationExperiment.ValidCalibrationOptions(config.DetectionMode, config.Channel, config.CalibrationChannel) ||
             config.CentralWindow is { } centralWindow && !Enum.IsDefined(centralWindow) ||
@@ -68,7 +74,8 @@ public static class AcousticSimulationExport
         { StrictFdm = config.StrictFdm, SoftFdm = config.SoftFdm, AdvancedFdm = config.AdvancedFdm,
             Background = background, NoTransmissionSeconds = config.NoTransmissionSeconds,
             AlternatingControl = config.AlternatingControl, DetectionMode = config.DetectionMode,
-            CalibrationChannel = config.CalibrationChannel, CentralWindow = config.CentralWindow ?? SymbolWindow.Central60 };
+            CalibrationChannel = config.CalibrationChannel, CentralWindow = config.CentralWindow ?? SymbolWindow.Central60,
+            TransmissionProfile = transmissionProfile };
     }
 
     public static void SaveCsv(string path, AcousticSimulationSeries series)
@@ -242,7 +249,7 @@ public static class AcousticSimulationExport
             ["semilla"] = r.Seed, ["perfil_fdm"] = r.Mode == ExperimentMode.Fdm ? r.Profile : null,
             ["hamming"] = r.Hamming, ["recupera_borrados"] = r.RecoverErasures,
             ["estricto_fdm"] = r.Mode == ExperimentMode.Fdm ? r.StrictFdm : null,
-            ["tasa_hz"] = rate, ["simbolo_s"] = FdmSequenceDecoder.SymbolDurationSeconds,
+            ["tasa_hz"] = rate, ["simbolo_s"] = TransmissionTiming.For(r.TransmissionProfile).SymbolSeconds,
             ["snr_objetivo_db"] = r.Channel.NoiseKind != AcousticNoiseKind.None && r.Channel.NoiseLevel == AcousticNoiseLevel.TargetSnr
                 ? r.Channel.TargetSnrDb : null, ["configuracion_json"] = ConfigurationJson(r)
         };
@@ -282,7 +289,7 @@ public static class AcousticSimulationExport
     private static string ConfigurationJson(AcousticSimulationRequest r) =>
         JsonSerializer.Serialize(new Configuration(SchemaVersion, AcousticChannelSimulator.Version, r.Scenario,
             r.Mode, r.MessageA, r.MessageB, r.Hamming, r.RecoverErasures, r.Profile, r.StrictFdm,
-            FdmBitstreamGenerator.SampleRate, FdmSequenceDecoder.SymbolDurationSeconds, r.Channel, r.Seed,
+            FdmBitstreamGenerator.SampleRate, TransmissionTiming.For(r.TransmissionProfile).SymbolSeconds, r.Channel, r.Seed,
             r.NoTransmissionSeconds, DescribeBackground(r.Background), r.SoftFdm, r.AdvancedFdm,
             r.AlternatingControl, r.DetectionMode, r.CalibrationChannel,
             r.CentralWindow == SymbolWindow.Central60 ? null : r.CentralWindow), JsonOptions);

@@ -4,9 +4,10 @@ public enum SymbolWindow { Central60 = 60, Central40 = 40, Central80 = 80 }
 
 internal static class SymbolWindows
 {
-    public static int CalibrationSampleCount(SymbolWindow window, int sampleRate) =>
-        window == SymbolWindow.Central40 ? (int)Math.Ceiling(sampleRate / 25d) :
-        (int)Math.Round(sampleRate * FdmSequenceDecoder.SymbolDurationSeconds * ((int)window / 100d));
+    public static int CalibrationSampleCount(SymbolWindow window, int sampleRate, TransmissionTiming timing) =>
+        window == SymbolWindow.Central40 && timing.Profile == TransmissionProfile.Standard
+            ? (int)Math.Ceiling(sampleRate / 25d)
+            : (int)Math.Round(sampleRate * timing.SymbolSeconds * ((int)window / 100d));
 
     public static int SelectionIndex(SymbolWindow window) => window switch
     {
@@ -35,7 +36,7 @@ internal static class SymbolWindows
         int length = end - start;
         // Conserva el mínimo de 40 ms incluso cuando los extremos redondean hacia dentro.
         if (window == SymbolWindow.Central40)
-            length = Math.Max(length, CalibrationSampleCount(window, sampleRate));
+            length = Math.Max(length, (int)Math.Ceiling(sampleRate / 25d));
         return (start, length);
     }
 }

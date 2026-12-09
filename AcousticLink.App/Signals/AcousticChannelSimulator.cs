@@ -21,7 +21,8 @@ public sealed class AcousticChannelSimulator
         Apply(original, sampleRate, config, seed, headerSamples, background, token, environmentalNoiseRms: null);
 
     internal AcousticChannelResult Apply(ReadOnlySpan<float> original, int sampleRate, AcousticChannelConfiguration config,
-        int seed, int? headerSamples, AcousticNoiseRecording? background, CancellationToken token, double? environmentalNoiseRms)
+        int seed, int? headerSamples, AcousticNoiseRecording? background, CancellationToken token, double? environmentalNoiseRms,
+        int maximumSeconds = MaximumSeconds)
     {
         token.ThrowIfCancellationRequested();
         if (sampleRate is < 1000 or > 192000) throw new ArgumentOutOfRangeException(nameof(sampleRate));
@@ -35,8 +36,8 @@ public sealed class AcousticChannelSimulator
         int echoTail = original.Length == 0 ? 0 : config.Reflections.Where(r => r.Gain != 0)
             .Select(r => Samples(r.DelayMs)).DefaultIfEmpty().Max();
         long count = (long)lead + original.Length + echoTail + tail;
-        if (count > MaximumSeconds * sampleRate)
-            throw new ArgumentException("La observación supera 30 segundos.");
+        if (count > maximumSeconds * sampleRate)
+            throw new ArgumentException($"La observación supera {maximumSeconds} segundos.");
         if (config.Impulses is { Count: > 0, Placement: not AcousticImpulsePlacement.Random } &&
             (headerSamples is not > 0 || headerSamples >= original.Length))
             throw new ArgumentException("La inyección en cabecera o datos requiere una trama con ambos intervalos.");

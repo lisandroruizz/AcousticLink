@@ -105,9 +105,14 @@
                             </ComboBox>
                             <TextBlock Text="Ventana central" Style="{StaticResource SimulationLabel}"/>
                             <ComboBox x:Name="SimulationCentralWindow" SelectedIndex="0" AutomationProperties.Name="Ventana central de simulación">
-                                <ComboBoxItem Content="60 ms · referencia"/>
-                                <ComboBoxItem Content="40 ms · experimental"/>
-                                <ComboBoxItem Content="80 ms · experimental"/>
+                                <ComboBoxItem x:Name="SimulationWindow60" Content="60 % · 60 ms"/>
+                                <ComboBoxItem x:Name="SimulationWindow40" Content="40 % · 40 ms"/>
+                                <ComboBoxItem x:Name="SimulationWindow80" Content="80 % · 80 ms"/>
+                            </ComboBox>
+                            <TextBlock Text="Perfil de transmisión FDM" Style="{StaticResource SimulationLabel}"/>
+                            <ComboBox x:Name="SimulationTimingCombo" SelectedIndex="0" AutomationProperties.Name="Perfil temporal de simulación"
+                                      SelectionChanged="Transmission_Changed">
+                                <ComboBoxItem Content="Estándar · 100 ms"/><ComboBoxItem Content="Robusto · 200 ms"/>
                             </ComboBox>
                             <CheckBox x:Name="Hamming" Content="Hamming (7,4)" Margin="0,5,0,0"
                                       Checked="Transmission_Changed" Unchecked="Transmission_Changed"/>

@@ -28,12 +28,13 @@ public sealed record FdmSynchronizationResult(FdmSynchronizationState State, dou
     public FdmHeaderSearchDiagnostics? SearchDiagnostics { get; init; }
     public FdmHeaderRanking? Ranking { get; init; }
     public FdmSynchronizationCriterion Criterion { get; init; }
+    public TransmissionProfile TransmissionProfile { get; init; }
     public bool HasPendingSearch { get; init; }
     internal int? EarlierStartA { get; init; }
     internal int? EarlierStartB { get; init; }
     public double? StartFor(bool channelA) => (channelA ? ChannelA : ChannelB)?.StartSeconds ?? StartSeconds;
     public double? DataStartFor(bool channelA) => StartFor(channelA) +
-        FdmBitstreamGenerator.HeaderBits * FdmSequenceDecoder.SymbolDurationSeconds;
+        FdmBitstreamGenerator.HeaderBits * TransmissionTiming.For(TransmissionProfile).SymbolSeconds;
 }
 
 public sealed partial class FdmFrameSynchronizer
@@ -48,6 +49,7 @@ public sealed partial class FdmFrameSynchronizer
     private readonly FdmToneDetector detector;
     private readonly FdmSequenceDecoder decoder;
     internal FdmSequenceDecoder Decoder => decoder;
+    public TransmissionTiming Timing => decoder.Timing;
     private readonly int erasureLimit;
     private readonly bool useSoftEvidence;
     public FdmSynchronizationCriterion Criterion { get; }
@@ -109,7 +111,7 @@ public sealed partial class FdmFrameSynchronizer
         foreach (float value in samples)
             if (!float.IsFinite(value)) throw new ArgumentException("Las muestras deben ser finitas.", nameof(samples));
 
-        double step = FdmSequenceDecoder.SymbolDurationSeconds * sampleRate;
+        double step = Timing.SymbolSeconds * sampleRate;
         double requiredSamples = Math.Round((HeaderBits.Length + dataBitCount) * step);
         var tally = new SearchTally();
         if (requiredSamples > samples.Length)
@@ -118,8 +120,8 @@ public sealed partial class FdmFrameSynchronizer
         if (Criterion == FdmSynchronizationCriterion.Advanced)
             return new CorrelationSearch(this, sampleRate).Advance(samples, lastStart, true, samples.Length,
                 dataBitCount, cancellationToken);
-        int coarseStep = Math.Max(1, (int)Math.Round(CoarseStepSeconds * sampleRate));
-        int fineStep = Math.Max(1, (int)Math.Round(FineStepSeconds * sampleRate));
+        int coarseStep = Math.Max(1, (int)Math.Round(CoarseStepSeconds * Timing.Scale * sampleRate));
+        int fineStep = Math.Max(1, (int)Math.Round(FineStepSeconds * Timing.Scale * sampleRate));
         var groups = new List<Candidate>();
         int lastMatch = -1;
         for (int position = 0; ; position = Math.Min(lastStart, position + coarseStep))
@@ -162,7 +164,7 @@ public sealed partial class FdmFrameSynchronizer
         int referencePosition, int dataBitCount, CancellationToken cancellationToken)
     {
         double start = candidate.Position / (double)sampleRate;
-        double dataStart = start + HeaderBits.Length * FdmSequenceDecoder.SymbolDurationSeconds;
+        double dataStart = start + HeaderBits.Length * Timing.SymbolSeconds;
         var recovered = dataBitCount == 0 ? decoder.DecodeHeaders(samples, sampleRate, start, cancellationToken)
             : decoder.DecodeFrameSymbols(samples, sampleRate, start, dataBitCount);
         FdmSynchronizedChannel Split(BfskSequenceResult channel, bool valid)
@@ -202,7 +204,8 @@ public sealed partial class FdmFrameSynchronizer
             start, dataStart, a, b, $"Sincronización {(complete ? "completa" : "parcial")}. " +
                 $"A: {Describe(a)}. B: {Describe(b)}. " +
                 (dataBitCount == 0 ? "Longitud y datos todavía sin analizar." : "Datos observados sin verificar su integridad."))
-        { Criterion = Criterion, Ranking = new(candidate.Score, supported > 0 ? support / supported : null, supported, referencePosition, candidate.Position) };
+        { Criterion = Criterion, TransmissionProfile = Timing.Profile,
+            Ranking = new(candidate.Score, supported > 0 ? support / supported : null, supported, referencePosition, candidate.Position) };
     }
 
     // Conserva la grilla gruesa, agrupación y refinamiento del método manual.
@@ -229,9 +232,9 @@ public sealed partial class FdmFrameSynchronizer
             if (rate <= 2 * FdmToneMixer.ChannelBBit1Frequency) throw new ArgumentOutOfRangeException(nameof(rate));
             this.owner = owner; this.rate = rate;
             neighbors = owner.useSoftEvidence ? [] : null;
-            coarse = Math.Max(1, (int)Math.Round(CoarseStepSeconds * rate));
-            fine = Math.Max(1, (int)Math.Round(FineStepSeconds * rate));
-            headerSamples = (int)Math.Round(FdmBitstreamGenerator.HeaderBits * FdmSequenceDecoder.SymbolDurationSeconds * rate);
+            coarse = Math.Max(1, (int)Math.Round(CoarseStepSeconds * owner.Timing.Scale * rate));
+            fine = Math.Max(1, (int)Math.Round(FineStepSeconds * owner.Timing.Scale * rate));
+            headerSamples = (int)Math.Round(FdmBitstreamGenerator.HeaderBits * owner.Timing.SymbolSeconds * rate);
             if (owner.Criterion == FdmSynchronizationCriterion.Advanced) correlation = new(owner, rate);
         }
         public FdmSynchronizationResult Advance(ReadOnlySpan<float> samples, bool final = false, CancellationToken token = default)
@@ -245,7 +248,7 @@ public sealed partial class FdmFrameSynchronizer
             void Add(Candidate? candidate, int position)
             {
                 if (candidate is null) return;
-                if (lastMatch < 0 || position - lastMatch > FdmSequenceDecoder.SymbolDurationSeconds * rate) groups.Add(candidate);
+                if (lastMatch < 0 || position - lastMatch > owner.Timing.SymbolSeconds * rate) groups.Add(candidate);
                 else if (Better(candidate, groups[^1])) groups[^1] = candidate;
                 lastMatch = position;
             }
@@ -259,7 +262,7 @@ public sealed partial class FdmFrameSynchronizer
                 return Failure(last < 0 ? "Grabación insuficiente para contener la cabecera." : tally.FailureReason, tally) with { Criterion = owner.Criterion };
             if (groups.Count > 1) return Failure("Sincronización ambigua: varias cabeceras separadas.", tally) with { IsAmbiguous = true, Criterion = owner.Criterion };
             // Esperar a que cierre el grupo evita fijar el borde inicial de una cabecera todavía incompleta.
-            if (!final && last < lastMatch + (int)Math.Ceiling(.1 * rate) + coarse)
+            if (!final && last < lastMatch + (int)Math.Ceiling(owner.Timing.SymbolSeconds * rate) + coarse)
                 return Failure("Candidata completa en evaluación temporal; cabecera todavía no confirmada.", tally) with { Criterion = owner.Criterion };
             var best = groups[0];
             if (!final && best == refinedFrom && cached is not null)
@@ -302,7 +305,7 @@ public sealed partial class FdmFrameSynchronizer
         tally.Evaluated++;
         bool validA = true, validB = true;
         double origin = (position / (double)rate) * rate;
-        double step = FdmSequenceDecoder.SymbolDurationSeconds * rate;
+        double step = Timing.SymbolSeconds * rate;
         // Un marcador rechazado descarta ese canal sin evaluar el preámbulo.
         for (int i = PreambleLength; i < HeaderBits.Length; i++)
         {

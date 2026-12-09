@@ -7,6 +7,7 @@ public sealed class FdmSequenceDecoder
     public const int MaximumSymbols = FdmBitstreamGenerator.MaximumBits;
     public const double SymbolDurationSeconds = FdmBitstreamGenerator.SymbolDurationSeconds;
     private readonly FdmToneDetector detector;
+    public TransmissionTiming Timing => detector.Timing;
 
     public FdmSequenceDecoder(FdmToneDetector? detector = null)
     {
@@ -69,7 +70,7 @@ public sealed class FdmSequenceDecoder
         if (!double.IsFinite(startSeconds) || startSeconds < 0)
             throw new ArgumentOutOfRangeException(nameof(startSeconds), "El inicio debe ser finito y no negativo.");
         double origin = startSeconds * sampleRate;
-        double step = SymbolDurationSeconds * sampleRate;
+        double step = Timing.SymbolSeconds * sampleRate;
         if (!double.IsFinite(origin) || Math.Round(origin + (firstSymbol + symbolCount) * step) > samples.Length)
             throw new ArgumentException("Ambas secuencias completas deben estar dentro de la grabación.");
 

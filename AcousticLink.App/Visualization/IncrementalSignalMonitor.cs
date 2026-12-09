@@ -1,9 +1,10 @@
 using AcousticLink.App.Signals;
+using AcousticLink.App.Audio;
 
 namespace AcousticLink.App.Visualization;
 
 // Un único escritor en segundo plano. Conserva el prefijo publicado para inspección manual.
-// Acotado a la capacidad de captura (30 s); no hace falta descartar muestras con un anillo.
+// Acotado a la capacidad de captura configurada.
 public sealed class IncrementalSignalMonitor
 {
     private readonly float[] samples;
@@ -16,7 +17,8 @@ public sealed class IncrementalSignalMonitor
     public int WindowsCalculated => windows.Count;
     public IncrementalSignalMonitor(int sampleRate, int capacity)
     {
-        if (sampleRate <= 7400 || capacity <= 0 || capacity > (long)sampleRate * 30) throw new ArgumentOutOfRangeException(nameof(capacity));
+        if (sampleRate <= 7400 || capacity <= 0 || capacity > (long)sampleRate * CapturedAudio.ExtendedMaximumSeconds)
+            throw new ArgumentOutOfRangeException(nameof(capacity));
         rate = sampleRate; window = (int)Math.Round(rate * .02); hop = (int)Math.Round(rate * .01);
         samples = new float[capacity]; overview = new(capacity, 1600);
     }

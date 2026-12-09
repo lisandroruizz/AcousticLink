@@ -19,6 +19,7 @@ public sealed record AcousticSimulationRequest(string Scenario, ExperimentMode M
     public bool AlternatingControl { get; init; }
     public DetectionMode DetectionMode { get; init; }
     public SymbolWindow CentralWindow { get; init; } = SymbolWindow.Central60;
+    public TransmissionProfile TransmissionProfile { get; init; }
     public AcousticChannelConfiguration? CalibrationChannel { get; init; }
 }
 
@@ -125,6 +126,9 @@ public static class AcousticSimulationExperiment
                 Tones = Array.AsReadOnly(calibrationChannel.Tones.ToArray())
             } };
         bool fdm = request.Mode == ExperimentMode.Fdm;
+        var timing = TransmissionTiming.For(request.TransmissionProfile);
+        if (!fdm && request.TransmissionProfile != TransmissionProfile.Standard)
+            throw new ArgumentException("El perfil Robusto está disponible en FDM.", nameof(request));
         int rate = fdm ? FdmBitstreamGenerator.SampleRate : BfskToneGenerator.SampleRate;
         var bfskModem = new BfskTextModem();
         if (fdm) _ = FdmAmplitudeProfiles.Get(request.Profile);
@@ -137,20 +141,22 @@ public static class AcousticSimulationExperiment
             original = new float[(int)Math.Round(duration * rate)];
             if (request.AlternatingControl)
             {
-                int symbols = (int)Math.Floor(duration / FdmSequenceDecoder.SymbolDurationSeconds + 1e-9);
+                int symbols = (int)Math.Floor(duration / timing.SymbolSeconds + 1e-9);
                 string a = new(Enumerable.Range(0, symbols).Select(i => i % 2 == 0 ? '0' : '1').ToArray());
                 string b = new(Enumerable.Range(0, symbols).Select(i => i % 2 == 0 ? '1' : '0').ToArray());
-                new FdmToneMixer().GenerateStreams(a, b, FdmSequenceDecoder.SymbolDurationSeconds, symbols,
-                    request.Profile).CopyTo(original, 0);
+                if (symbols > 0)
+                    new FdmToneMixer().GenerateStreams(a, b, timing.SymbolSeconds, symbols,
+                        request.Profile).CopyTo(original, 0);
             }
         }
         else
         {
             original = fdm
-                ? new FdmBitstreamGenerator().GenerateTextFrames(request.MessageA, request.MessageB, request.Hamming, request.Profile)
+                ? new FdmBitstreamGenerator(request.TransmissionProfile)
+                    .GenerateTextFrames(request.MessageA, request.MessageB, request.Hamming, request.Profile)
                 : bfskModem.Generate(request.MessageA, request.Hamming);
             int headerBits = fdm ? FdmBitstreamGenerator.HeaderBits : bfskModem.Build(request.MessageA, request.Hamming).HeaderBitCount;
-            headerSamples = (int)Math.Round(headerBits * FdmSequenceDecoder.SymbolDurationSeconds * rate);
+            headerSamples = (int)Math.Round(headerBits * timing.SymbolSeconds * rate);
         }
 
         var channel = request.Channel;
@@ -164,7 +170,7 @@ public static class AcousticSimulationExperiment
             request = request with { Channel = channel };
         }
         var result = new AcousticChannelSimulator().Apply(original, rate, channel, request.Seed,
-            headerSamples, request.Background, token);
+            headerSamples, request.Background, token, environmentalNoiseRms: null, maximumSeconds: timing.BufferSeconds);
         var calibration = prepareCalibration
             ? AcousticSimulationCalibration.Create(request, rate, channel, result.Metrics, token)
             : null;
@@ -181,8 +187,9 @@ public static class AcousticSimulationExperiment
         FdmHeaderRanking? ranking = null;
         bool ambiguous = false;
         var detection = new DetectionSettings(request.DetectionMode, calibration?.Profile, CalibrationOrigin.Simulation,
-            centralWindow: request.CentralWindow);
-        bool useDefaultDetector = request.DetectionMode == DetectionMode.Fixed && request.CentralWindow == SymbolWindow.Central60;
+            centralWindow: request.CentralWindow, transmissionProfile: request.TransmissionProfile);
+        bool useDefaultDetector = request.DetectionMode == DetectionMode.Fixed && request.CentralWindow == SymbolWindow.Central60 &&
+            request.TransmissionProfile == TransmissionProfile.Standard;
         long start = Stopwatch.GetTimestamp();
         long allocationStart = GC.GetAllocatedBytesForCurrentThread();
         TimeSpan elapsed;

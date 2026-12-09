@@ -22,8 +22,7 @@ public partial class MainWindow
         UpdateDashboardLayout();
         FdmProfilePanel.Visibility = bfsk ? Visibility.Collapsed : Visibility.Visible;
         TransmitConfigurationTitle.Text = bfsk ? "CONFIGURACIÓN BFSK · CANAL ÚNICO" : "CONFIGURACIÓN FDM";
-        TransmitModeSummaryText.Text = bfsk ? "CRC-32 permanente · BFSK de un canal · 48 kHz · 0,10 s/símbolo"
-            : "CRC-32 permanente · FDM de dos canales · 48 kHz · 0,10 s/símbolo";
+        UpdateTransmitTimingSummary();
         TransmitPaddingNote.Text = bfsk ? "Cabecera sin Hamming. Una sola portadora de datos por símbolo; sin relleno ni canal B."
             : "Cabecera sin Hamming. El relleno FDM queda fuera del CRC y del bloque protegido.";
         UpdateFdmTextInfo();
@@ -47,6 +46,7 @@ public partial class MainWindow
         if (capture.IsRecording || continuousListening is not null || captureBusy || analyzing) return;
         InvalidateAudioAnalysis();
         ApplyReceptionModeVisual(IsBfskReceive);
+        RefreshReceiveTimingControls(selectRobustDuration: true);
         ReceivedFdmText.Text = IsBfskReceive
             ? "BFSK — un canal seleccionado. El WAV no informa el modo; analizá solo si conocés su origen."
             : "FDM — dos canales seleccionado. El WAV no informa el modo; analizá solo si conocés su origen.";

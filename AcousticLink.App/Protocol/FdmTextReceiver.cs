@@ -50,7 +50,7 @@ public sealed class FdmTextReceiver
         if (!sync.DataStartSeconds.HasValue)
         {
             var state = sync.IsAmbiguous ? FdmTextReceiveState.AmbiguousSynchronization
-                : samples.Length / (double)sampleRate < FdmBitstreamGenerator.HeaderBits * FdmSequenceDecoder.SymbolDurationSeconds
+                : samples.Length / (double)sampleRate < FdmBitstreamGenerator.HeaderBits * decoder.Timing.SymbolSeconds
                     ? FdmTextReceiveState.Truncated : FdmTextReceiveState.HeaderNotSynchronized;
             var failed = new FdmTextChannelResult(state, false, null, null, null, null, sync.Reason)
             { UsesHamming = useHamming, ErasureRecoveryEnabled = useHamming && recoverErasures };
@@ -80,10 +80,10 @@ public sealed class FdmTextReceiver
         if (result.State != FdmTextReceiveState.Truncated || result.ByteLength is not int length || position is not int startSample)
             return (result, sync);
         double start = startSample / (double)rate;
-        double data = start + FdmBitstreamGenerator.HeaderBits * FdmSequenceDecoder.SymbolDurationSeconds;
+        double data = start + FdmBitstreamGenerator.HeaderBits * decoder.Timing.SymbolSeconds;
         int bits = 8 + length * 8 + MessageCodec.CrcBytes * 8;
         if (!Fits(samples.Length, rate, data, hamming ? bits / 4 * 7 : bits) || sync.State == FdmSynchronizationState.Complete &&
-            Math.Abs(startSample - Math.Round(sync.StartFor(!channelA)!.Value * rate)) > FdmSequenceDecoder.SymbolDurationSeconds * rate)
+            Math.Abs(startSample - Math.Round(sync.StartFor(!channelA)!.Value * rate)) > decoder.Timing.SymbolSeconds * rate)
             return (result, sync);
         var alternative = ReadAt(samples, rate, data, true, channelA, token, hamming, erasures);
         bool selectedEarlier = alternative.State == FdmTextReceiveState.Valid && alternative.ByteLength == length;
@@ -241,6 +241,6 @@ public sealed class FdmTextReceiver
             HammingDiagnostics = diagnostics, HammingCoversCompleteBlock = useHamming };
     }
 
-    private static bool Fits(int count, int rate, double start, int symbols) =>
-        Math.Round(start * rate + symbols * FdmSequenceDecoder.SymbolDurationSeconds * rate) <= count;
+    private bool Fits(int count, int rate, double start, int symbols) =>
+        Math.Round(start * rate + symbols * decoder.Timing.SymbolSeconds * rate) <= count;
 }

@@ -12,7 +12,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 {
     private readonly BfskToneGenerator toneGenerator = new();
     private readonly FdmToneMixer fdmMixer = new();
-    private readonly FdmBitstreamGenerator fdmBitstreamGenerator = new();
     private readonly BfskFrameBuilder frameBuilder = new();
     private readonly AudioPlaybackService playback = new();
     private readonly CancellationTokenSource windowLifetime = new();
@@ -156,7 +155,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             FdmBitstreamGenerator.ValidateSequences(FdmSequenceATextBox.Text, FdmSequenceBTextBox.Text);
             FdmSequencesInfoText.Text = $"{FdmSequenceATextBox.Text.Length} bits por canal · duración estimada: " +
-                $"{FdmSequenceATextBox.Text.Length * FdmBitstreamGenerator.SymbolDurationSeconds:0.0} s";
+                $"{FdmSequenceATextBox.Text.Length * SelectedTransmitTiming.SymbolSeconds:0.0} s";
         }
         catch (ArgumentException ex) { FdmSequencesInfoText.Text = ex.Message; }
     }
@@ -166,6 +165,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         string a = FdmSequenceATextBox.Text;
         string b = FdmSequenceBTextBox.Text;
         var profile = SelectedFdmProfile;
+        var timing = SelectedTransmitTiming;
         try { FdmBitstreamGenerator.ValidateSequences(a, b); }
         catch (ArgumentException ex) { FdmSequencesStatusText.Text = ex.Message; return; }
         if (!TryStartNormalPlayback()) return;
@@ -173,8 +173,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         CancellationToken token = windowLifetime.Token;
         try
         {
-            float[] samples = await Task.Run(() => fdmBitstreamGenerator.Generate(a, b, profile), token);
-            RememberDetailedSignal(samples, FdmBitstreamGenerator.SampleRate, $"Secuencias FDM · {FdmAmplitudeProfiles.Get(profile).Label}", a, b, profile);
+            float[] samples = await Task.Run(() => new FdmBitstreamGenerator(timing.Profile).Generate(a, b, profile), token);
+            RememberDetailedSignal(samples, FdmBitstreamGenerator.SampleRate, $"Secuencias FDM · {FdmAmplitudeProfiles.Get(profile).Label}", a, b, profile, timing.SymbolSeconds);
             await playback.PlayAsync(samples, FdmBitstreamGenerator.SampleRate, token);
             FdmSequencesStatusText.Text = "Reproducción de ambas secuencias finalizada.";
         }
@@ -197,7 +197,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             var frames = FdmBitstreamGenerator.BuildFrames(FdmFrameATextBox.Text, FdmFrameBTextBox.Text);
             FdmFramesInfoText.Text = $"A · preámbulo: {BfskFrameBuilder.Preamble} · marcador: {BfskFrameBuilder.StartMarker} · datos: {FdmFrameATextBox.Text}\n" +
                 $"B · preámbulo: {BfskFrameBuilder.Preamble} · marcador: {BfskFrameBuilder.StartMarker} · datos: {FdmFrameBTextBox.Text}\n" +
-                $"{frames.ChannelA.Length} símbolos por canal · duración conjunta: {frames.ChannelA.Length * FdmBitstreamGenerator.SymbolDurationSeconds:0.0} s";
+                $"{frames.ChannelA.Length} símbolos por canal · duración conjunta: {frames.ChannelA.Length * SelectedTransmitTiming.SymbolSeconds:0.0} s";
         }
         catch (ArgumentException ex) { FdmFramesInfoText.Text = ex.Message; }
     }
@@ -206,6 +206,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         string a = FdmFrameATextBox.Text, b = FdmFrameBTextBox.Text;
         var profile = SelectedFdmProfile;
+        var timing = SelectedTransmitTiming;
         try { FdmBitstreamGenerator.ValidateSequences(a, b); }
         catch (ArgumentException ex) { FdmFramesStatusText.Text = ex.Message; return; }
         if (!TryStartNormalPlayback()) return;
@@ -213,8 +214,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         CancellationToken token = windowLifetime.Token;
         try
         {
-            float[] samples = await Task.Run(() => fdmBitstreamGenerator.GenerateFrames(a, b, profile), token);
-            RememberDetailedSignal(samples, FdmBitstreamGenerator.SampleRate, $"Tramas binarias FDM · {FdmAmplitudeProfiles.Get(profile).Label}", FdmBitstreamGenerator.BuildFrames(a, b).ChannelA, FdmBitstreamGenerator.BuildFrames(a, b).ChannelB, profile);
+            float[] samples = await Task.Run(() => new FdmBitstreamGenerator(timing.Profile).GenerateFrames(a, b, profile), token);
+            RememberDetailedSignal(samples, FdmBitstreamGenerator.SampleRate, $"Tramas binarias FDM · {FdmAmplitudeProfiles.Get(profile).Label}", FdmBitstreamGenerator.BuildFrames(a, b).ChannelA, FdmBitstreamGenerator.BuildFrames(a, b).ChannelB, profile, timing.SymbolSeconds);
             await playback.PlayAsync(samples, FdmBitstreamGenerator.SampleRate, token);
             FdmFramesStatusText.Text = "Reproducción de tramas FDM finalizada.";
         }
@@ -263,13 +264,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             var frames = new FdmTextFrameBuilder().Build(FdmTextATextBox.Text, FdmTextBTextBox.Text, UseHammingTransmitCheckBox.IsChecked == true);
             TransmitABytesText.Text = $"{frames.ChannelA.Utf8ByteCount} / 8 bytes UTF-8";
             TransmitBBytesText.Text = $"{frames.ChannelB.Utf8ByteCount} / 8 bytes UTF-8";
-            TransmitDurationText.Text = $"{frames.TotalSymbols * FdmBitstreamGenerator.SymbolDurationSeconds:0.0} s de transmisión";
+            double duration = frames.TotalSymbols * SelectedTransmitTiming.SymbolSeconds;
+            double usefulRate = 8 * (frames.ChannelA.Utf8ByteCount + frames.ChannelB.Utf8ByteCount) / duration;
+            TransmitDurationText.Text = $"{duration:0.0} s de transmisión · {usefulRate:0.##} bit/s útiles previstos";
             static string Describe(string name, FdmTextChannelFrame channel) =>
                 $"{name}: {channel.Utf8ByteCount} bytes UTF-8 · bloque original: {channel.OriginalBlockBitCount} bits · " +
                 (channel.UsesHamming ? $"bloque Hamming: {channel.EncodedBlockBitCount} bits · " : "sin Hamming · ") +
                 $"cabecera: {channel.HeaderBitCount} bits · trama real: {channel.RealBitCount} bits · relleno: {channel.PaddingBitCount} bits\n";
             FdmTextInfoText.Text = Describe("A", frames.ChannelA) + Describe("B", frames.ChannelB) +
-                $"Total: {frames.TotalSymbols} símbolos · duración conjunta: {frames.TotalSymbols * FdmBitstreamGenerator.SymbolDurationSeconds:0.0} s";
+                $"Total: {frames.TotalSymbols} símbolos · duración conjunta: {frames.TotalSymbols * SelectedTransmitTiming.SymbolSeconds:0.0} s";
             if (validationStatus) FdmTextStatusText.Text = "";
         }
         catch (ArgumentException)
@@ -286,6 +289,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         string a = FdmTextATextBox.Text, b = FdmTextBTextBox.Text;
         bool useHamming = UseHammingTransmitCheckBox.IsChecked == true;
         var profile = SelectedFdmProfile;
+        var timing = SelectedTransmitTiming;
         UpdateFdmTextInfo();
         if (!fdmTextsValid) { FdmTextStatusText.Text = FdmTextInfoText.Text; return; }
         try { _ = new FdmTextFrameBuilder().Build(a, b, useHamming); }
@@ -295,9 +299,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         CancellationToken token = windowLifetime.Token;
         try
         {
-            float[] samples = await Task.Run(() => fdmBitstreamGenerator.GenerateTextFrames(a, b, useHamming, profile), token);
+            float[] samples = await Task.Run(() => new FdmBitstreamGenerator(timing.Profile).GenerateTextFrames(a, b, useHamming, profile), token);
             var monitorFrames = new FdmTextFrameBuilder().Build(a, b, useHamming);
-            RememberDetailedSignal(samples, FdmBitstreamGenerator.SampleRate, $"Mensajes FDM · {FdmAmplitudeProfiles.Get(profile).Label} · Hamming {(useHamming ? "activado" : "desactivado")}", monitorFrames.ChannelA.TransmittedBits, monitorFrames.ChannelB.TransmittedBits, profile, frames: monitorFrames);
+            RememberDetailedSignal(samples, FdmBitstreamGenerator.SampleRate, $"Mensajes FDM · {FdmAmplitudeProfiles.Get(profile).Label} · Hamming {(useHamming ? "activado" : "desactivado")}", monitorFrames.ChannelA.TransmittedBits, monitorFrames.ChannelB.TransmittedBits, profile, timing.SymbolSeconds, monitorFrames);
             await playback.PlayAsync(samples, FdmBitstreamGenerator.SampleRate, token);
             if (generatedSignal is not null && generatedSignal.Samples.Equals(new ReadOnlyMemory<float>(samples))) { generatedSignal = generatedSignal with { Description = generatedSignal.Description + " · transmisión reproducida (recepción no verificada)" }; if (generatedMap is not null) generatedMap = generatedMap.WithSignal(generatedSignal); }
             FdmTextStatusText.Text = "Reproducción de mensajes finalizada (recepción aún no verificada).";
@@ -354,6 +358,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         playing = !enabled;
         CalibrationEmitButton.IsEnabled = enabled && !calibrationBusy && !calibrationEmitting;
         FdmProfileComboBox.IsEnabled = enabled;
+        TransmitTimingCombo.IsEnabled = enabled;
         Bit0Button.IsEnabled = enabled;
         Bit1Button.IsEnabled = enabled;
         BitSequenceTextBox.IsEnabled = enabled;
@@ -389,6 +394,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (continuousListening is not null) { CaptureStatusText.Text = "Detené la escucha continua antes de iniciar una captura manual."; return; }
         StartCaptureButton.IsEnabled = false;
         captureBusy = true;
+        RefreshDetectorControls();
         SaveCaptureButton.IsEnabled = false;
         bool decodeDuringCapture = DecodeDuringCaptureCheckBox.IsChecked == true;
         DecodeDuringCaptureCheckBox.IsEnabled = UseHammingReceiveCheckBox.IsEnabled = RecoverReceiveErasuresCheckBox.IsEnabled = ReceiverModeComboBox.IsEnabled = FdmReceiveCriterion.IsEnabled = false;
@@ -396,7 +402,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             int seconds = int.Parse((string)((ComboBoxItem)CaptureDurationComboBox.SelectedItem).Tag);
-            await capture.StartAsync(seconds);
+            await capture.StartAsync(seconds, allowedSeconds: SelectedReceiveTiming.BufferSeconds);
             if (closing) return; // No publicar una sesión nueva si el cierre comenzó durante la inicialización.
             if (capture.Recording is { } started)
             {
@@ -630,7 +636,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         CancellationToken token = windowLifetime.Token;
         try
         {
-            await Task.Run(() => audioSelection.ImportWav(dialog.FileName, token), token);
+            int maximumSeconds = SelectedReceiveTiming.BufferSeconds;
+            await Task.Run(() => audioSelection.ImportWav(dialog.FileName, token, maximumSeconds), token);
             if (!closing)
             {
                 InvalidateAudioAnalysis();
@@ -1030,8 +1037,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             var criterion = SelectedFdmCriterion;
+            var detection = new DetectionSettings(DetectionMode.Fixed, null, RecordingOrigin(selected),
+                transmissionProfile: ConfiguredFdmReceiveProfile);
             var result = await Task.Run(() => new FdmExperimentAnalyzer().Analyze(selected.Audio.GetSamples(), selected.Audio.SampleRate,
-                a, b, hamming, selected.Source, cancellation.Token, declaredProfile, recoverErasures, criterion), cancellation.Token);
+                a, b, hamming, selected.Source, cancellation.Token, declaredProfile, recoverErasures, criterion, detection), cancellation.Token);
             if (closing) return;
             lastExperiment = result;
             MetricsAView.Show(result.ChannelA, result.UsesHamming);
@@ -1063,7 +1072,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 }
                 return summary;
             }
-            ExperimentSummaryText.Text = $"Origen analizado: {result.AudioSource}\nPerfil declarado por el usuario: " +
+            ExperimentSummaryText.Text = $"Origen analizado: {result.AudioSource}\nTransmisión FDM: {detection.Timing.Label}\nPerfil de amplitud declarado: " +
                 (result.DeclaredAmplitudeProfile.HasValue ? FdmAmplitudeProfiles.Get(result.DeclaredAmplitudeProfile.Value).Label : "no informado") +
                 $"\n{result.SampleRate} Hz · {result.AudioDurationSeconds:0.000} s · " +
                 (result.UsesHamming ? $"recuperación de borrados {(result.ErasureRecoveryEnabled ? "habilitada" : "deshabilitada")} · " : "") +

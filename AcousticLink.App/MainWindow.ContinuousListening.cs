@@ -19,6 +19,7 @@ public partial class MainWindow
         public FdmSynchronizationCriterion FdmCriterion;
         public DetectionMode DetectionMode;
         public SymbolWindow CentralWindow = SymbolWindow.Central60;
+        public TransmissionProfile TransmissionProfile;
         public AcousticCalibrationProfile? Profile;
         public readonly record struct QueuedBlock(float[] Samples, int Rate, long EnqueuedAt);
         public sealed class Timing
@@ -102,7 +103,8 @@ public partial class MainWindow
         var session = new ListeningSession
         {
             IsBfsk = IsBfskReceive, FdmCriterion = SelectedFdmCriterion,
-            DetectionMode = SelectedDetectionMode, Profile = appliedCalibration, CentralWindow = SelectedCentralWindow
+            DetectionMode = SelectedDetectionMode, Profile = appliedCalibration, CentralWindow = SelectedCentralWindow,
+            TransmissionProfile = SelectedReceiveTiming.Profile
         };
         session.Diagnostics = new(session.IsBfsk ? "BFSK" : "FDM", "Micrófono · escucha continua", true,
             session.IsBfsk, sessionId: session.Id);
@@ -193,7 +195,7 @@ public partial class MainWindow
                 if (session.Receiver is null)
                 {
                     var settings = new DetectionSettings(session.DetectionMode, session.Profile, CalibrationOrigin.Microphone,
-                        CaptureIdentity(capture.DeviceId, capture.FormatDescription), session.CentralWindow);
+                        CaptureIdentity(capture.DeviceId, capture.FormatDescription), session.CentralWindow, session.TransmissionProfile);
                     session.Diagnostics?.Note("Detector de sesión", settings.Status(block.Rate, session.IsBfsk));
                     session.Receiver = session.IsBfsk ? new ContinuousBfskReceiver(block.Rate, hamming, erasures, session.Id,
                             detector: new BfskToneDetector(settings: settings))
@@ -209,7 +211,7 @@ public partial class MainWindow
                             while (session.Completed.Count > ContinuousFdmReceiver.HistoryLimit) session.Completed.TryDequeue(out _);
                         }
                     };
-                    monitor = new(block.Rate, block.Rate * 30);
+                    monitor = new(block.Rate, block.Rate * TransmissionTiming.For(session.TransmissionProfile).BufferSeconds);
                 }
                 session.Stage = "Sincronización / símbolos";
                 long stageStarted = Stopwatch.GetTimestamp();
@@ -241,7 +243,10 @@ public partial class MainWindow
                 session.Stage = "Energía / resumen gráfico";
                 stageStarted = Stopwatch.GetTimestamp();
                 if (monitorOrigin != session.Receiver.BufferOrigin)
-                { monitor = new(block.Rate, block.Rate * 30); monitorOrigin = session.Receiver.BufferOrigin; monitorSource = new(); }
+                {
+                    monitor = new(block.Rate, block.Rate * TransmissionTiming.For(session.TransmissionProfile).BufferSeconds);
+                    monitorOrigin = session.Receiver.BufferOrigin; monitorSource = new();
+                }
                 var available = session.Receiver.AvailableSamples;
                 monitor!.Append(available.Span[monitor.Count..], session.Cancellation.Token);
                 if (monitor.Count == 0) { session.MonitorTime.Add(Stopwatch.GetTimestamp() - stageStarted); RecordBlockCost(); continue; }
@@ -379,7 +384,9 @@ public partial class MainWindow
             await Task.Run(() =>
             {
                 var samples = map.Signal.Samples.ToArray();
-                var audio = new Audio.CapturedAudio(map.Signal.SampleRate, 1, 30);
+                int seconds = samples.Length > map.Signal.SampleRate * Audio.CapturedAudio.MaximumSeconds
+                    ? Audio.CapturedAudio.ExtendedMaximumSeconds : Audio.CapturedAudio.MaximumSeconds;
+                var audio = new Audio.CapturedAudio(map.Signal.SampleRate, 1, seconds, seconds);
                 audio.Append(samples, samples.Length); audio.Complete(Audio.CaptureStopReason.Manual);
                 audio.SaveWav(dialog.FileName);
             });
@@ -554,7 +561,7 @@ public partial class MainWindow
             $"En cola: {Time(session.QueueWait)}\nAppend receptor: {Time(session.AppendTime)}\nAppend completo: {Time(session.CompletedAppendTime)}\nAppend interrumpido: {Time(session.InterruptedAppendTime)}\nDiagnóstico: {Time(session.DiagnosticsTime)}\nMonitor/resumen: {Time(session.MonitorTime)}\nTotal worker: {Time(session.TotalTime)}\n" +
             $"Worker: {session.Stage} · último progreso hace {Age(Interlocked.Read(ref session.LastProgress))}\n" +
             $"Última entrada hace {Age(Interlocked.Read(ref session.LastInput))} · publicación WPF hace {Age(Interlocked.Read(ref session.LastUi))}\n" +
-            $"Sincronizador: {session.Synchronizer} · inicios evaluados: {Interlocked.Read(ref session.HeaderStarts):N0} · candidatas observadas: {receiverDiagnostics?.CandidateHeaders ?? 0:N0} · cabeceras validadas: {receiverDiagnostics?.ConfirmedHeaders ?? 0:N0} · rearmes: {Interlocked.Read(ref session.Rearms):N0} · recepciones: {Interlocked.Read(ref session.Receptions):N0}\nBuffer conservado: {Volatile.Read(ref session.BufferedSamples):N0} muestras / {(long)rate * 30:N0}\n" +
+            $"Sincronizador: {session.Synchronizer} · inicios evaluados: {Interlocked.Read(ref session.HeaderStarts):N0} · candidatas observadas: {receiverDiagnostics?.CandidateHeaders ?? 0:N0} · cabeceras validadas: {receiverDiagnostics?.ConfirmedHeaders ?? 0:N0} · rearmes: {Interlocked.Read(ref session.Rearms):N0} · recepciones: {Interlocked.Read(ref session.Receptions):N0}\nBuffer conservado: {Volatile.Read(ref session.BufferedSamples):N0} muestras / {(long)rate * TransmissionTiming.For(session.TransmissionProfile).BufferSeconds:N0}\n" +
             $"Asignaciones worker aproximadas: {Interlocked.Read(ref session.AllocatedBytes):N0} bytes · máximo por bloque {Interlocked.Read(ref session.MaxAllocatedBytes):N0} bytes · GC de todo el proceso desde inicio: gen0 {GC.CollectionCount(0) - session.Gen0AtStart}, gen1 {GC.CollectionCount(1) - session.Gen1AtStart}, gen2 {GC.CollectionCount(2) - session.Gen2AtStart}\n" +
             $"Cancelación: {session.Cancellation.IsCancellationRequested} · descartadas al detener: {Interlocked.Read(ref session.DiscardedOnStop):N0}\n" +
             $"Worker tras rechazo: {(incident is null || session.WorkerFinishedAt == 0 ? "sin dato" : $"{Ms(session.WorkerFinishedAt - incident.At):0.000} ms hasta finalizar")}\n" +

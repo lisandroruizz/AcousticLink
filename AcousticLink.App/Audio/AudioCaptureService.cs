@@ -28,9 +28,9 @@ public sealed class AudioCaptureService : IAsyncDisposable
     public string? Error => Volatile.Read(ref error);
 
     public async Task StartAsync(int maximumDurationSeconds = CapturedAudio.DefaultMaximumSeconds,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int allowedSeconds = CapturedAudio.MaximumSeconds)
     {
-        CapturedAudio.ValidateDuration(maximumDurationSeconds);
+        CapturedAudio.ValidateDuration(maximumDurationSeconds, allowedSeconds);
         await StartCoreAsync(maximumDurationSeconds, null, cancellationToken);
     }
 
@@ -99,7 +99,9 @@ public sealed class AudioCaptureService : IAsyncDisposable
     {
         var waveFormat = recorder.WaveFormat;
         Volatile.Write(ref actualSampleRate, waveFormat.SampleRate);
-        var captured = maximumDurationSeconds.HasValue ? new CapturedAudio(waveFormat.SampleRate, waveFormat.Channels, maximumDurationSeconds.Value) : null;
+        var captured = maximumDurationSeconds.HasValue
+            ? new CapturedAudio(waveFormat.SampleRate, waveFormat.Channels, maximumDurationSeconds.Value, CapturedAudio.ExtendedMaximumSeconds)
+            : null;
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         recorder.RecordingStopped += (_, e) =>
         {

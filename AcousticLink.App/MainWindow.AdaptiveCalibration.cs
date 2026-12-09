@@ -14,7 +14,8 @@ public partial class MainWindow
     private AcousticCalibrationProfile? appliedCalibration;
     private DetectionSettings? historicalDetection;
     private (DetectionMode Mode, AcousticCalibrationProfile? Profile, CalibrationOrigin Origin, string? Device,
-        string? CaptureFormat, int Rate, bool Bfsk, bool Active, bool WavPending, SymbolWindow Window)? lastDetectionContext;
+        string? CaptureFormat, int Rate, bool Bfsk, bool Active, bool WavPending, SymbolWindow Window,
+        TransmissionProfile TransmissionProfile)? lastDetectionContext;
 
     private DetectionMode SelectedDetectionMode =>
         (DetectionMode)Math.Max(0, ReceiverDetectionMode?.SelectedIndex ?? 0);
@@ -44,7 +45,7 @@ public partial class MainWindow
 
     private DetectionSettings SelectedRecordingDetection(SelectedAudioRecording? recording) =>
         new(SelectedDetectionMode, WavConfirmationPending(recording) ? null : appliedCalibration, RecordingOrigin(recording),
-            CaptureIdentity(recording?.DeviceId, recording?.FormatDescription), SelectedCentralWindow);
+            CaptureIdentity(recording?.DeviceId, recording?.FormatDescription), SelectedCentralWindow, SelectedReceiveTiming.Profile);
 
     private bool WavConfirmationPending(SelectedAudioRecording? recording) =>
         SelectedDetectionMode != DetectionMode.Fixed && appliedCalibration?.Origin == CalibrationOrigin.Wav &&
@@ -62,6 +63,7 @@ public partial class MainWindow
         if (closing || ReceiverDetectionMode is null || ReceiverDetectionDetail is null) return;
         ReceiverDetectionMode.IsEnabled = DetectorSelectionAvailable;
         ReceiverCentralWindow.IsEnabled = DetectorSelectionAvailable;
+        RefreshReceiveTimingControls();
         UpdateCalibrationApplyButtons();
 
         var recording = audioSelection.Current;
@@ -82,11 +84,12 @@ public partial class MainWindow
             Bfsk: session?.IsBfsk ?? IsBfskReceive,
             Active: session is not null || capture.IsRecording || analyzing,
             WavPending: wavPending,
-            Window: snapshot?.CentralWindow ?? session?.CentralWindow ?? SelectedCentralWindow);
+            Window: snapshot?.CentralWindow ?? session?.CentralWindow ?? SelectedCentralWindow,
+            TransmissionProfile: snapshot?.Timing.Profile ?? session?.TransmissionProfile ?? SelectedReceiveTiming.Profile);
         if (lastDetectionContext == context) return;
         lastDetectionContext = context;
         var settings = snapshot ?? new DetectionSettings(context.Mode, context.Profile, context.Origin,
-            CaptureIdentity(context.Device, context.CaptureFormat), context.Window);
+            CaptureIdentity(context.Device, context.CaptureFormat), context.Window, context.TransmissionProfile);
         string prefix = context.Active ? "Sesión" : "Configuración";
         string status = context.WavPending ? "Detector fijo · confirmá las condiciones del WAV seleccionado."
             : context.Mode == DetectionMode.Fixed || context.Rate > 0
@@ -96,7 +99,7 @@ public partial class MainWindow
         ReceiverDetectionStatus.Text = context.WavPending ? "Detector fijo · WAV sin confirmar"
             : context.Mode == DetectionMode.Fixed || context.Rate > 0 ? status
             : context.Profile is null ? "Detector fijo · sin perfil" : $"Solicitado · {DetectionLabel(context.Mode)}";
-        ReceiverDetectionStatus.ToolTip = $"{prefix} · ventana central de {(int)context.Window} ms · {status}\nReceptor → Inspector → Opciones";
+        ReceiverDetectionStatus.ToolTip = $"{prefix} · {settings.Timing.Label} · ventana de {settings.Timing.WindowMilliseconds(context.Window)} ms · {status}\nReceptor → Inspector → Opciones";
         ReceiverDetectionDetail.Text = status;
     }
 
@@ -126,6 +129,7 @@ public partial class MainWindow
             (mode == DetectionMode.AdaptiveFull ? !HasUsableTones : !HasUsableNoise)) return;
         if (!ReferenceEquals(appliedCalibration, candidate)) ReceiverWavCalibrationConfirmed.IsChecked = false;
         appliedCalibration = candidate;
+        if (candidate.Mode == CalibrationMode.Fdm) ReceiveTimingCombo.SelectedIndex = (int)candidate.Timing.Profile;
         ReceiverCentralWindow.SelectedIndex = SymbolWindows.SelectionIndex(candidate.CentralWindow);
         ReceiverDetectionMode.SelectedIndex = (int)mode;
         ShowCalibrationCandidate(candidate);
@@ -142,7 +146,7 @@ public partial class MainWindow
             ? " · Perfil seleccionado para los modos adaptativos."
             : " · El receptor conserva el perfil aplicado previamente.";
         CalibrationProfileText.Text = candidate is null ? "Medí el ruido para preparar un perfil." + applied
-            : $"{OriginLabel(candidate.Origin)} · {candidate.SampleRate:N0} Hz · ruido {candidate.NoiseLevel.DurationSeconds:0.##} s · " +
+            : $"{OriginLabel(candidate.Origin)} · {candidate.Timing.Label} · {candidate.SampleRate:N0} Hz · ruido {candidate.NoiseLevel.DurationSeconds:0.##} s · " +
               (!HasUsableNoise ? "sin pares con ruido utilizable" : HasUsableTones ? "respuesta disponible" : "ruido disponible") + applied;
         if (candidate?.Origin == CalibrationOrigin.Wav)
             CalibrationProfileText.Text += "\nConfirmá en Receptor → Opciones las condiciones de cada WAV.";
@@ -170,8 +174,8 @@ public partial class MainWindow
                     }
                     else Add($"{milliseconds} ms · sin ventanas válidas · {noise.Status}");
                 }
-                AddNoise(100, carrier.Full, carrier.FullThreshold);
-                AddNoise((int)candidate.CentralWindow, carrier.Central, carrier.CentralThreshold);
+                AddNoise((int)(candidate.Timing.SymbolSeconds * 1000), carrier.Full, carrier.FullThreshold);
+                AddNoise(candidate.Timing.WindowMilliseconds(candidate.CentralWindow), carrier.Central, carrier.CentralThreshold);
                 if (carrier.Tone is { } tone)
                 {
                     Add($"Tono · energía {tone.ObservedEnergy:G4} · útil estimada {tone.UsefulEnergy:G4} · respuesta {tone.RelativeResponse:G4}");

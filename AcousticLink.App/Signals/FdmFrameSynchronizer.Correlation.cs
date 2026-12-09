@@ -15,7 +15,7 @@ public sealed partial class FdmFrameSynchronizer
         private const int CacheCapacity = 4096;
         // Menos de un cuarto del aporte de un símbolo sobre toda la cabecera.
         private const double CommonAlignmentMargin = .01;
-        private readonly double step = FdmSequenceDecoder.SymbolDurationSeconds * rate;
+        private readonly double step = owner.Timing.SymbolSeconds * rate;
         private readonly SearchTally tally = new();
         private readonly Dictionary<(int Start, int Length), FdmDetectionResult> windows = [];
         private readonly Peak a = new(), b = new();
@@ -124,7 +124,7 @@ public sealed partial class FdmFrameSynchronizer
             return Result(samples, final, dataBits, token);
         }
 
-        private int At(int milliseconds) => (int)Math.Round(milliseconds * (rate / 1000d));
+        private int At(int milliseconds) => (int)Math.Round(milliseconds * owner.Timing.Scale * (rate / 1000d));
         private static bool Opens(FdmPreambleCorrelation evidence) =>
             evidence.ValidCount >= MinimumObservations && evidence.FavorableCount >= MinimumFavorable && evidence.Score >= MinimumScore;
         private static bool Near(FdmPreambleCorrelation evidence) =>
@@ -224,7 +224,7 @@ public sealed partial class FdmFrameSynchronizer
         {
             // Una única ventana ya aceptada para compensar una captura sin margen.
             // La máscara y el contraste limitan el uso de residuos en los bordes.
-            if (previous is null || selected.Position - previous.Position > Math.Ceiling(rate / 1000d)) return null;
+            if (previous is null || selected.Position - previous.Position > Math.Ceiling(owner.Timing.Scale * rate / 1000d)) return null;
             return (channelA ? previous.ErasedA == selected.ErasedA && previous.ScoreA >= selected.ScoreA - .001
                 : previous.ErasedB == selected.ErasedB && previous.ScoreB >= selected.ScoreB - .001) ? previous : null;
         }
@@ -258,7 +258,7 @@ public sealed partial class FdmFrameSynchronizer
             var acquisition = new FdmAcquisitionDiagnostics(rate, coarseCount, intermediateCount, regionCount, fineCount,
                 a.Count(final), b.Count(final), windowCount, firstRegion, lastRegion, a.Best, b.Best,
                 Describe(result.ChannelA), Describe(result.ChannelB));
-            return result with { Criterion = FdmSynchronizationCriterion.Advanced, HasPendingSearch = pending && !ambiguous,
+            return result with { Criterion = FdmSynchronizationCriterion.Advanced, TransmissionProfile = owner.Timing.Profile, HasPendingSearch = pending && !ambiguous,
                 SearchDiagnostics = tally.Snapshot() with { EvaluatedPositions = EvaluatedStarts, Acquisition = acquisition } };
         }
 

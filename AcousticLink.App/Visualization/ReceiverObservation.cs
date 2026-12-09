@@ -29,8 +29,9 @@ public static class ReceptionTimeline
         var channel = channelB ? reception.ChannelB : reception.ChannelA;
         if (!channel.HeaderValid) return [];
         var fields = new List<ReceivedField>(); double t = origin;
+        double symbolSeconds = TransmissionTiming.For(reception.Synchronization.TransmissionProfile).SymbolSeconds;
         void Add(string name, int symbols, bool encoded = false)
-        { fields.Add(new(name, t, t + symbols * FdmSequenceDecoder.SymbolDurationSeconds, encoded)); t += symbols * FdmSequenceDecoder.SymbolDurationSeconds; }
+        { fields.Add(new(name, t, t + symbols * symbolSeconds, encoded)); t += symbols * symbolSeconds; }
         Add("Preámbulo", BfskFrameBuilder.Preamble.Length); Add("Marcador", BfskFrameBuilder.StartMarker.Length);
         int Expand(int bits) => channel.UsesHamming ? bits / 4 * 7 : bits;
         Add("Longitud", Expand(8), channel.UsesHamming);

@@ -8,8 +8,12 @@ public sealed class FdmBitstreamGenerator
     public static int HeaderBits => BfskFrameBuilder.Preamble.Length + BfskFrameBuilder.StartMarker.Length;
     public static int MaximumFrameBits => HeaderBits + BfskFrameBuilder.MaximumDataBits;
     public const int SampleRate = FdmToneMixer.SampleRate;
-    public const double SymbolDurationSeconds = BfskToneGenerator.DefaultBitDurationSeconds;
+    public const double SymbolDurationSeconds = TransmissionTiming.StandardSymbolSeconds;
+    private readonly TransmissionTiming timing;
     private readonly FdmToneMixer mixer = new();
+
+    public FdmBitstreamGenerator(TransmissionProfile transmissionProfile = TransmissionProfile.Standard) =>
+        timing = TransmissionTiming.For(transmissionProfile);
 
     public float[] Generate(string bitsA, string bitsB, FdmAmplitudeProfile profile = FdmAmplitudeProfile.Original)
     {
@@ -41,7 +45,7 @@ public sealed class FdmBitstreamGenerator
 
     private float[] GenerateCore(string bitsA, string bitsB, FdmAmplitudeProfile profile,
         int maximumBits = BfskToneGenerator.MaximumSequenceLength) =>
-        mixer.GenerateStreams(bitsA, bitsB, SymbolDurationSeconds, maximumBits, profile);
+        mixer.GenerateStreams(bitsA, bitsB, timing.SymbolSeconds, maximumBits, profile);
 
     public static void ValidateSequences(string bitsA, string bitsB)
     {

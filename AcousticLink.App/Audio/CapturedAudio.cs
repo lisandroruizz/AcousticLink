@@ -15,17 +15,19 @@ public sealed class CapturedAudio
     private CaptureStopReason stopReason;
     public const int DefaultMaximumSeconds = 10;
     public const int MinimumSeconds = 5;
-    public const int MaximumSeconds = 30;
+    public const int MaximumSeconds = Signals.TransmissionTiming.StandardBufferSeconds;
+    public const int ExtendedMaximumSeconds = Signals.TransmissionTiming.RobustBufferSeconds;
     public int MaximumDurationSeconds { get; }
     public int SampleCapacity => samples.Length;
     public int SampleRate { get; }
     public int InputChannels { get; }
 
-    public CapturedAudio(int sampleRate, int inputChannels, int maximumDurationSeconds = DefaultMaximumSeconds)
+    public CapturedAudio(int sampleRate, int inputChannels, int maximumDurationSeconds = DefaultMaximumSeconds,
+        int allowedSeconds = MaximumSeconds)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(inputChannels);
-        ValidateDuration(maximumDurationSeconds);
+        ValidateDuration(maximumDurationSeconds, allowedSeconds);
         SampleRate = sampleRate;
         InputChannels = inputChannels;
         MaximumDurationSeconds = maximumDurationSeconds;
@@ -33,11 +35,11 @@ public sealed class CapturedAudio
     }
 
     // Toma posesión del arreglo privado del importador: no convierte ni copia las muestras.
-    internal CapturedAudio(float[] importedSamples, int sampleRate)
+    internal CapturedAudio(float[] importedSamples, int sampleRate, int maximumSeconds = MaximumSeconds)
     {
         SampleRate = sampleRate;
         InputChannels = 1;
-        MaximumDurationSeconds = MaximumSeconds;
+        MaximumDurationSeconds = maximumSeconds;
         samples = importedSamples;
         count = samples.Length;
         stopReason = CaptureStopReason.Imported;
@@ -48,10 +50,12 @@ public sealed class CapturedAudio
         }
     }
 
-    public static void ValidateDuration(int seconds)
+    public static void ValidateDuration(int seconds, int allowedSeconds = MaximumSeconds)
     {
-        if (seconds < MinimumSeconds || seconds > MaximumSeconds)
-            throw new ArgumentOutOfRangeException(nameof(seconds), "La duración máxima debe estar entre 5 y 30 segundos.");
+        if (allowedSeconds is < MinimumSeconds or > ExtendedMaximumSeconds)
+            throw new ArgumentOutOfRangeException(nameof(allowedSeconds));
+        if (seconds < MinimumSeconds || seconds > allowedSeconds)
+            throw new ArgumentOutOfRangeException(nameof(seconds), $"La duración máxima debe estar entre {MinimumSeconds} y {allowedSeconds} segundos.");
     }
 
     public (int Count, float Peak, double Rms, double DurationSeconds, CaptureStopReason StopReason) GetMetrics()
@@ -115,7 +119,7 @@ public sealed class CapturedAudio
     public void SaveWav(string path)
     {
         // El prefijo publicado nunca se modifica: solo se agregan nuevas muestras al final.
-        // Exportar ese prefijo evita duplicar hasta 5,76 MB para guardar un WAV de 30 s.
+        // Exportar ese prefijo evita duplicar el buffer al guardar un WAV.
         int snapshotCount;
         lock (sync) snapshotCount = count;
         using var writer = new WaveFileWriter(path, WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 1));

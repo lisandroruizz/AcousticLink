@@ -22,17 +22,19 @@ public partial class MainWindow
         string a = FdmTextATextBox.Text, b = FdmTextBTextBox.Text;
         bool bfsk = IsBfskTransmit, hamming = UseHammingTransmitCheckBox.IsChecked == true;
         var profile = SelectedFdmProfile;
+        var timing = SelectedTransmitTiming;
         WalkthroughView.Clear("Preparando el buffer digital del mensaje actual…");
         try
         {
             var data = await Task.Run(() =>
             {
                 float[] samples = bfsk ? new BfskTextModem().Generate(a, hamming)
-                    : new FdmBitstreamGenerator().GenerateTextFrames(a, b, hamming, profile);
-                return TransmissionWalkthrough.Transmitter(a, bfsk ? null : b, hamming, samples);
+                    : new FdmBitstreamGenerator(timing.Profile).GenerateTextFrames(a, b, hamming, profile);
+                return TransmissionWalkthrough.Transmitter(a, bfsk ? null : b, hamming, samples,
+                    bfsk ? TransmissionTiming.StandardSymbolSeconds : timing.SymbolSeconds);
             }, windowLifetime.Token);
             if (!closing && request == walkthroughRequest && bfsk == IsBfskTransmit && profile == SelectedFdmProfile && hamming == (UseHammingTransmitCheckBox.IsChecked == true)
-                && a == FdmTextATextBox.Text && (bfsk || b == FdmTextBTextBox.Text)) WalkthroughView.Show(data);
+                && a == FdmTextATextBox.Text && (bfsk || b == FdmTextBTextBox.Text && timing == SelectedTransmitTiming)) WalkthroughView.Show(data);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!closing && request == walkthroughRequest) WalkthroughView.Clear("No se pudo preparar el emisor: " + ex.Message); }

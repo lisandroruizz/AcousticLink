@@ -27,7 +27,9 @@ var thread = new Thread(() =>
             ((DispatcherTimer)typeof(MainWindow).GetField(name, flags)!.GetValue(window)!).Stop();
         var type = typeof(MainWindow).GetNestedType("ListeningSession", flags)!;
         var capture = (AudioCaptureService)typeof(MainWindow).GetField("capture", flags)!.GetValue(window)!;
-        bool adaptive = Environment.GetEnvironmentVariable("ACOUSTICLINK_ADAPTIVE") == "1";
+        bool robust = Environment.GetEnvironmentVariable("ACOUSTICLINK_ROBUST_FDM") == "1";
+        var timing = TransmissionTiming.For(robust ? TransmissionProfile.Robust : TransmissionProfile.Standard);
+        bool adaptive = robust || Environment.GetEnvironmentVariable("ACOUSTICLINK_ADAPTIVE") == "1";
         var centralWindow = Enum.TryParse<SymbolWindow>(
             Environment.GetEnvironmentVariable("ACOUSTICLINK_CENTRAL_WINDOW"), out var selected)
             ? selected : SymbolWindow.Central60;
@@ -43,8 +45,8 @@ var thread = new Thread(() =>
             float[] ambient = Enumerable.Range(0, 4 * rate).Select(_ => (float)(.01 * (2 * ambientRandom.NextDouble() - 1))).ToArray();
             string identity = $"{device}\n{format}";
             profile = AdaptiveCalibration.MeasureTones(AdaptiveCalibration.MeasureNoise(ambient, rate,
-                CalibrationMode.Fdm, CalibrationOrigin.Microphone, identity, centralWindow: centralWindow),
-                AcousticCalibration.Generate(CalibrationMode.Fdm), rate);
+                CalibrationMode.Fdm, CalibrationOrigin.Microphone, identity, centralWindow: centralWindow,
+                transmissionProfile: timing.Profile), AcousticCalibration.Generate(CalibrationMode.Fdm, timing.Profile), rate);
         }
         object? Call(string name, params object[] args) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(window, args);
         void Run(string name, bool bfsk, float[] audio, bool refreshUi, long expectedReceipts,
@@ -53,12 +55,13 @@ var thread = new Thread(() =>
             var session = Activator.CreateInstance(type, true)!;
             type.GetField("IsBfsk")!.SetValue(session, bfsk);
             type.GetField("CentralWindow")!.SetValue(session, centralWindow);
+            type.GetField("TransmissionProfile")!.SetValue(session, timing.Profile);
             if (adaptive)
             {
                 type.GetField("DetectionMode")!.SetValue(session, DetectionMode.AdaptiveFull);
                 type.GetField("Profile")!.SetValue(session, profile);
             }
-            if (!bfsk && Environment.GetEnvironmentVariable("ACOUSTICLINK_ADVANCED_SYNC") == "1")
+            if (!bfsk && (robust || Environment.GetEnvironmentVariable("ACOUSTICLINK_ADVANCED_SYNC") == "1"))
                 type.GetField("FdmCriterion")!.SetValue(session, FdmSynchronizationCriterion.Advanced);
             type.GetField("Diagnostics")!.SetValue(session, new ReceiverSessionDiagnostics(bfsk ? "BFSK" : "FDM", "Audio digital sintético temporizado", true, bfsk, acousticSource: false));
             typeof(MainWindow).GetField("continuousListening", flags)!.SetValue(window, session);
@@ -109,10 +112,10 @@ var thread = new Thread(() =>
                     {
                         if (reception.Result.ChannelA.Block?.Symbols.All(s =>
                             s.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull &&
-                            s.AnalysisSampleCount == (int)centralWindow * 48) == true &&
+                            s.AnalysisSampleCount == timing.WindowMilliseconds(centralWindow) * 48) == true &&
                             (bfsk || reception.Result.ChannelB.Block?.Symbols.All(s =>
                                 s.Detection.Adaptive?.AppliedMode == DetectionMode.AdaptiveFull &&
-                                s.AnalysisSampleCount == (int)centralWindow * 48) == true))
+                                s.AnalysisSampleCount == timing.WindowMilliseconds(centralWindow) * 48) == true))
                             Interlocked.Increment(ref adaptiveReceipts);
                     };
                 }
@@ -139,6 +142,23 @@ var thread = new Thread(() =>
         }
         var bfsk = new BfskTextModem().Generate("Hola");
         var fdm = new FdmBitstreamGenerator().GenerateTextFrames("Hola", "Mundo");
+        if (robust)
+        {
+            var transmitTiming = (System.Windows.Controls.ComboBox)window.FindName("TransmitTimingCombo");
+            var receiveTiming = (System.Windows.Controls.ComboBox)window.FindName("ReceiveTimingCombo");
+            if (transmitTiming.SelectedIndex != 0 || receiveTiming.SelectedIndex != 0)
+                throw new InvalidOperationException("Los selectores deben iniciar en Estándar.");
+            transmitTiming.SelectedIndex = receiveTiming.SelectedIndex = 1;
+            var captureDuration = (System.Windows.Controls.ComboBox)window.FindName("CaptureDurationComboBox");
+            var central60 = (System.Windows.Controls.ComboBoxItem)window.FindName("ReceiverWindow60");
+            if (((System.Windows.Controls.ComboBoxItem)captureDuration.SelectedItem).Tag.ToString() != "60" ||
+                !central60.Content.ToString()!.Contains("120 ms", StringComparison.Ordinal))
+                throw new InvalidOperationException("El selector Robusto debe mostrar 120 ms y una captura de 60 s.");
+            Run("FDM Robusto/Completo/5 ms", false,
+                new FdmBitstreamGenerator(timing.Profile).GenerateTextFrames("a", "b"), true, 1, 240, 5);
+            window.Close(); app.Shutdown();
+            return;
+        }
         if (centralWindow != SymbolWindow.Central60)
         {
             Run($"BFSK/{(int)centralWindow} ms/5 ms", true,
