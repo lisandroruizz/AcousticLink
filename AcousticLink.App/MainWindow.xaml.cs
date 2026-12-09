@@ -39,6 +39,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     public MainWindow()
     {
         InitializeComponent();
+        AcousticSimulationWorkspace.AttachWindowLifetime(windowLifetime.Token);
         InitializeWorkspace();
         InitializeSignalMonitor();
         InitializeContinuousListening();

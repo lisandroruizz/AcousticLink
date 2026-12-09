@@ -494,6 +494,9 @@
  </StackPanel></ScrollViewer>
 </Grid></TabItem>
 
+   <TabItem x:Name="AcousticSimulationTab" Header="Simulación de canal">
+    <local:AcousticSimulationView x:Name="AcousticSimulationWorkspace"/>
+   </TabItem>
   </TabControl>
  </Grid>
 </Grid></TabItem>

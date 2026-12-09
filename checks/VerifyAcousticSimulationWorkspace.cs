@@ -1,0 +1,185 @@
+#:property TargetFramework=net10.0-windows
+#:property UseWPF=true
+#:property PublishAot=false
+#:property PublishTrimmed=false
+#:project ../AcousticLink.App/AcousticLink.App.csproj
+
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using AcousticLink.App;
+using AcousticLink.App.Visualization;
+
+Exception? failure = null;
+var thread = new Thread(() =>
+{
+    App? app = null;
+    MainWindow? window = null;
+    try
+    {
+        app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.InitializeComponent();
+        window = new MainWindow
+        {
+            ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -10000, Top = -10000, Width = 1366, Height = 768
+        };
+        ((CheckBox)window.FindName("AutoListenCheckBox")).IsChecked = false;
+        window.Show();
+        ((TabControl)window.FindName("MainSectionsTabs")).SelectedIndex = 3;
+        var tools = (TabControl)window.FindName("AnalysisTools");
+        tools.SelectedItem = window.FindName("AcousticSimulationTab");
+        Pump();
+        var view = (AcousticSimulationView)window.FindName("AcousticSimulationWorkspace");
+        T Find<T>(string name) => (T)view.FindName(name);
+        void Click(string name) => Dispatcher.CurrentDispatcher.Invoke(
+            () => Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)), DispatcherPriority.Normal);
+        var status = Find<TextBlock>("Status");
+        var run = Find<Button>("RunButton");
+        var cancel = Find<Button>("CancelButton");
+        var trials = Find<ComboBox>("TrialSelector");
+        var original = Find<WaveformView>("OriginalWave");
+        var signal = Find<Expander>("SignalSection");
+
+        Require(view.IsVisible && !((FrameworkElement)window.FindName("AnalysisLegacyToolbar")).IsVisible,
+            "La pestaña está en Análisis y oculta los controles de medición de capturas.");
+        Require(!Find<FrameworkElement>("ResultsControls").IsVisible && !signal.IsVisible,
+            "El estado inicial no publica métricas ni gráficos.");
+        Snapshot("simulacion-inicial-1366");
+
+        Find<ComboBox>("Mode").SelectedIndex = 0;
+        Require(Find<FrameworkElement>("FdmFields").Visibility == Visibility.Collapsed,
+            "BFSK oculta opciones exclusivas de FDM.");
+        Find<CheckBox>("Hamming").IsChecked = true;
+        Require(Find<CheckBox>("Recover").IsEnabled, "Hamming habilita la recuperación.");
+        Find<ComboBox>("Mode").SelectedIndex = 1;
+        Find<ComboBox>("Preset").SelectedIndex = 7;
+        Require(Find<TextBlock>("ScenarioHint").Text.Contains("Hipótesis") &&
+            Find<FrameworkElement>("NoiseFields").Visibility == Visibility.Visible,
+            "El escenario de aula distingue sus parámetros hipotéticos.");
+        Click("ResetButton");
+        Require(Find<ComboBox>("Preset").SelectedIndex == 0 && !Find<CheckBox>("Hamming").IsChecked!.Value,
+            "Restablecer recupera la configuración inicial.");
+
+        Find<TextBox>("Repetitions").Text = "20";
+        Click("SeriesButton");
+        Require(!run.IsEnabled && cancel.IsEnabled, "La serie ocupa una sola operación y habilita la cancelación.");
+        Click("CancelButton");
+        WaitUntil(() => run.IsEnabled);
+        Require(status.Text.Contains("cancelada") && !Find<FrameworkElement>("ResultsControls").IsVisible,
+            "Cancelar evita resultados parciales y restablece los controles.");
+
+        var progress = Find<ProgressBar>("RunProgress");
+        int progressUpdates = 0;
+        progress.ValueChanged += (_, e) => { if (e.NewValue > e.OldValue) progressUpdates++; };
+        Find<TextBox>("Repetitions").Text = "2";
+        Click("SeriesButton");
+        int dispatcherPulses = 0;
+        WaitUntil(() => run.IsEnabled, () => dispatcherPulses++);
+        Require(dispatcherPulses > 0 && progressUpdates > 0, "Dispatcher activo y progreso publicado durante la serie.");
+        Require(trials.Items.Count == 2 && Find<StackPanel>("ReceptionRows").Children.Count == 2 &&
+            Find<TextBlock>("AggregateText").Text.Contains("Ambos válidos 2/2"),
+            "La serie ideal publica las dos recepciones y sus denominadores.");
+        Snapshot("simulacion-resultados-1366");
+
+        trials.SelectedIndex = 1;
+        Require(!signal.IsVisible, "Al cambiar de ensayo se retira la vista de señales anterior.");
+        Click("InspectButton");
+        WaitUntil(() => run.IsEnabled);
+        Require(signal.IsVisible && signal.IsExpanded && original.PeakAbsolute > 0 &&
+            original.VerticalLimit == Find<WaveformView>("DegradedWave").VerticalLimit &&
+            Find<Canvas>("SpectrumCanvas").Children.OfType<System.Windows.Shapes.Polyline>().Count() == 2,
+            "Inspeccionar reconstruye las dos señales del ensayo seleccionado.");
+        Snapshot("simulacion-senales-1366");
+        Find<Canvas>("SpectrumCanvas").BringIntoView();
+        Pump();
+        Snapshot("simulacion-espectro-1366");
+        signal.IsExpanded = false;
+        Find<ScrollViewer>("ResultsScroll").ScrollToTop();
+        window.Width = 1366 / 1.25;
+        window.Height = 768 / 1.25;
+        Pump();
+        Snapshot("simulacion-resultados-1093");
+        window.Width = 820;
+        window.Height = 600;
+        Pump();
+        window.UpdateLayout();
+        Require(Find<ScrollViewer>("SettingsScroll").ViewportWidth > 190 &&
+            Find<ScrollViewer>("ResultsScroll").ViewportWidth > 250 && Find<ScrollViewer>("SettingsScroll").ScrollableHeight > 0,
+            "Ancho mínimo: configuración desplazable y resultados con espacio útil.");
+        Snapshot("simulacion-resultados-820");
+
+        tools.SelectedItem = tools.Items.Cast<TabItem>().Single(tab => Equals(tab.Header, "Comparación"));
+        Pump();
+        Require(((FrameworkElement)window.FindName("ComparisonWorkspace")).IsVisible, "Comparación sigue accesible.");
+        tools.SelectedIndex = 0;
+        Pump();
+        Require(((FrameworkElement)window.FindName("AnalysisLegacyToolbar")).IsVisible,
+            "Resumen vuelve a mostrar la barra de medición física.");
+        tools.SelectedItem = window.FindName("AcousticSimulationTab");
+        Pump();
+        Require(trials.Items.Count == 2 && trials.SelectedIndex == 1, "Alternar herramientas conserva el ensayo seleccionado.");
+
+        Find<ComboBox>("Preset").SelectedIndex = 9;
+        Find<TextBox>("Attenuation").Text = "40";
+        Find<TextBox>("Tones").Text = "1200 | 1 | 0 | 0 | 30000\n3000 | 1 | 0 | 0 | 30000";
+        Click("RunButton");
+        WaitUntil(() => run.IsEnabled);
+        Require(trials.Items.Count == 1 && Find<TextBlock>("TrialOutcome").Text.StartsWith("0/2 mensajes validados") &&
+            Find<TextBlock>("TrialOutcome").Text.Contains("0/2 canales sincronizados"),
+            "Interferencia sobre ambas bandas: resultado individual sin sincronización ni validación.");
+        window.Width = 1366;
+        window.Height = 768;
+        Pump();
+        Snapshot("simulacion-sin-sincronizacion-1366");
+
+        void Snapshot(string name)
+        {
+            if (args.Length == 0) return;
+            Directory.CreateDirectory(args[0]);
+            window.UpdateLayout();
+            var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(window);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var output = File.Create(Path.Combine(args[0], name + ".png"));
+            encoder.Save(output);
+        }
+    }
+    catch (Exception ex) { failure = ex; }
+    finally
+    {
+        window?.Close();
+        Pump();
+        app?.Shutdown();
+    }
+});
+thread.SetApartmentState(ApartmentState.STA);
+thread.Start();
+thread.Join();
+if (failure is not null) throw new InvalidOperationException("Falló el check de Simulación de canal.", failure);
+Console.WriteLine("WPF simulación: navegación, presets, serie, progreso, cancelación, selección, señales, tamaño mínimo y pérdida de sincronización: OK");
+
+static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+static void WaitUntil(Func<bool> completed, Action? tick = null)
+{
+    var watch = Stopwatch.StartNew();
+    while (!completed() && watch.Elapsed < TimeSpan.FromSeconds(40))
+    {
+        Pump();
+        tick?.Invoke();
+        Thread.Sleep(5);
+    }
+    Require(completed(), "Tiempo excedido esperando la finalización de la operación.");
+    Pump();
+}
+
+static void Require(bool condition, string message)
+{
+    if (!condition) throw new InvalidOperationException(message);
+}

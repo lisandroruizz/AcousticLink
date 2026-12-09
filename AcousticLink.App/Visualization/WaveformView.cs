@@ -12,6 +12,7 @@ public sealed class WaveformView : FrameworkElement
     private WaveformBucket[] buckets = [];
     private double duration;
     private double scale = 1;
+    private double? sharedVerticalLimit;
     private double displayFraction = 1;
     private bool useAutoScale = true;
     private double? selectedStart, selectedEnd;
@@ -50,13 +51,17 @@ public sealed class WaveformView : FrameworkElement
         return result;
     }
 
-    public void SetData(WaveformBucket[] data, double durationSeconds, double filledFraction = 1)
+    public void SetData(WaveformBucket[] data, double durationSeconds, double filledFraction = 1,
+        double? verticalLimit = null)
     {
         if (!double.IsFinite(durationSeconds) || durationSeconds < 0 || !double.IsFinite(filledFraction) || filledFraction < 0 || filledFraction > 1)
             throw new ArgumentOutOfRangeException(nameof(durationSeconds));
+        if (verticalLimit is double limit && (!double.IsFinite(limit) || limit <= 0))
+            throw new ArgumentOutOfRangeException(nameof(verticalLimit));
         buckets = data;
         duration = durationSeconds;
         displayFraction = filledFraction;
+        sharedVerticalLimit = verticalLimit;
         PeakAbsolute = data.Length == 0 ? 0 : data.Max(b => (double)Math.Max(Math.Abs(b.Minimum), Math.Abs(b.Maximum)));
         UpdateScale();
     }
@@ -65,7 +70,7 @@ public sealed class WaveformView : FrameworkElement
     {
         // Pico acumulado en la vista en vivo: no disminuye ante pausas o variaciones pequeñas.
         // El silencio usa ±1; para amplitudes pequeñas se conserva su magnitud real.
-        scale = useAutoScale && PeakAbsolute > 0 ? PeakAbsolute * 1.1 : 1;
+        scale = sharedVerticalLimit ?? (useAutoScale && PeakAbsolute > 0 ? PeakAbsolute * 1.1 : 1);
         InvalidateVisual();
     }
 

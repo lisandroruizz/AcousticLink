@@ -42,7 +42,8 @@ var thread = new Thread(() =>
         tabs.SelectedIndex = 3;
         var analysis = (Grid)((TabItem)tabs.Items.Cast<TabItem>().Single(t => Equals(t.Header, "Análisis"))).Content;
         var inner = (TabControl)window.FindName("AnalysisTools");
-        Require(inner.Items.Count == 5 && inner.Items.Cast<TabItem>().Any(t => Equals(t.Header, "Resumen")), "Navegación interna");
+        var analysisTabs = new[] { "Resumen", "Hamming", "Recorrido", "Diagnóstico", "Comparación", "Simulación de canal" };
+        Require(inner.Items.Cast<TabItem>().Select(t => t.Header?.ToString()).SequenceEqual(analysisTabs), "Navegación interna");
         var before = FdmExperimentAnalyzer.Compare("00000000", "00?001");
         var after = FdmExperimentAnalyzer.Compare("0000", "00??");
         var reception = new FdmTextChannelResult(FdmTextReceiveState.InconclusiveBits, true, 4, null, null, null, "Incompleto");

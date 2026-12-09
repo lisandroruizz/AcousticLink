@@ -1,0 +1,244 @@
+<UserControl x:Class="AcousticLink.App.AcousticSimulationView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:visual="clr-namespace:AcousticLink.App.Visualization"
+             Margin="4,0,4,4">
+    <UserControl.Resources>
+        <Style x:Key="SimulationLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,7,0,2"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="SimulationHint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+        </Style>
+        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Padding" Value="7,4"/>
+            <Setter Property="MinHeight" Value="31"/>
+        </Style>
+        <Style x:Key="SimulationButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="9,5"/>
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="Margin" Value="0,0,5,4"/>
+        </Style>
+        <Style x:Key="SimulationSection" TargetType="Border" BasedOn="{StaticResource SignalStudioCommandSurface}">
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Border Style="{StaticResource SimulationSection}">
+            <StackPanel>
+                <TextBlock Text="Simulación digital" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource ChannelABrush}"/>
+                <WrapPanel Margin="0,6,0,0">
+                    <Button x:Name="RunButton" Content="Ejecutar simulación" Style="{StaticResource Primary}"
+                            Padding="10,5" MinHeight="32" Margin="0,0,5,4" Click="Run_Click"/>
+                    <Button x:Name="SeriesButton" Content="Ejecutar serie" Style="{StaticResource SimulationButton}" Click="Series_Click"/>
+                    <Button x:Name="CancelButton" Content="Cancelar" Style="{StaticResource SimulationButton}"
+                            IsEnabled="False" Click="Cancel_Click"/>
+                    <Button x:Name="ResetButton" Content="Restablecer" Style="{StaticResource SimulationButton}" Click="Reset_Click"/>
+                </WrapPanel>
+                <TextBlock x:Name="Status" Text="Elegí un escenario y ejecutá el ensayo." TextWrapping="Wrap"
+                           FontSize="12" AutomationProperties.LiveSetting="Polite"/>
+                <ProgressBar x:Name="RunProgress" Visibility="Collapsed" Height="5" Margin="0,5,0,0"
+                             Minimum="0" Maximum="1" AutomationProperties.Name="Progreso de simulación"/>
+            </StackPanel>
+        </Border>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" MinWidth="218" MaxWidth="315"/>
+                <ColumnDefinition Width="3*"/>
+            </Grid.ColumnDefinitions>
+            <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Margin="0,0,6,0"
+                          AutomationProperties.Name="Configuración de simulación">
+                <StackPanel x:Name="Settings">
+                    <Border Style="{StaticResource SimulationSection}">
+                        <StackPanel>
+                            <TextBlock Text="ESCENARIO" Style="{StaticResource SignalStudioHeading}"/>
+                            <ComboBox x:Name="Preset" DisplayMemberPath="Name" AutomationProperties.Name="Escenario inicial"
+                                      Margin="0,4,0,0" SelectionChanged="Preset_Changed"/>
+                            <TextBlock x:Name="ScenarioHint" Style="{StaticResource SimulationHint}"/>
+                            <Button Content="Abrir configuración JSON…" Style="{StaticResource SimulationButton}"
+                                    Margin="0,5,0,0" Click="LoadConfiguration_Click"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SimulationSection}">
+                        <StackPanel>
+                            <TextBlock Text="TRANSMISIÓN" Style="{StaticResource SignalStudioHeading}"/>
+                            <TextBlock Text="Modalidad" Style="{StaticResource SimulationLabel}"/>
+                            <ComboBox x:Name="Mode" AutomationProperties.Name="Modalidad" SelectionChanged="Transmission_Changed">
+                                <ComboBoxItem Content="BFSK · un canal"/>
+                                <ComboBoxItem Content="FDM · dos canales"/>
+                            </ComboBox>
+                            <TextBlock Text="Mensaje A · 1–8 bytes UTF-8" Style="{StaticResource SimulationLabel}"/>
+                            <TextBox x:Name="MessageA" AutomationProperties.Name="Mensaje A"/>
+                            <StackPanel x:Name="FdmFields">
+                                <TextBlock Text="Mensaje B · 1–8 bytes UTF-8" Style="{StaticResource SimulationLabel}"/>
+                                <TextBox x:Name="MessageB" AutomationProperties.Name="Mensaje B"/>
+                                <TextBlock Text="Perfil de amplitud" Style="{StaticResource SimulationLabel}"/>
+                                <ComboBox x:Name="Profile" DisplayMemberPath="Label" AutomationProperties.Name="Perfil de amplitud"/>
+                                <CheckBox x:Name="StrictFdm" Content="Preámbulo estricto" Margin="0,5,0,0"
+                                          ToolTip="El modo predeterminado tolera hasta dos borrados en el preámbulo FDM."/>
+                            </StackPanel>
+                            <CheckBox x:Name="Hamming" Content="Hamming (7,4)" Margin="0,5,0,0"
+                                      Checked="Transmission_Changed" Unchecked="Transmission_Changed"/>
+                            <CheckBox x:Name="Recover" Content="Recuperar borrados de datos"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SimulationSection}">
+                        <StackPanel>
+                            <TextBlock Text="CANAL" Style="{StaticResource SignalStudioHeading}"/>
+                            <TextBlock Text="Atenuación · dB" Style="{StaticResource SimulationLabel}"/>
+                            <TextBox x:Name="Attenuation" AutomationProperties.Name="Atenuación en decibelios"/>
+                            <TextBlock Text="Ruido continuo" Style="{StaticResource SimulationLabel}"/>
+                            <ComboBox x:Name="NoiseKind" AutomationProperties.Name="Ruido continuo"
+                                      SelectionChanged="Noise_Changed">
+                                <ComboBoxItem Content="Desactivado"/>
+                                <ComboBoxItem Content="Blanco gaussiano"/>
+                                <ComboBoxItem Content="Murmullo sintético"/>
+                                <ComboBoxItem Content="WAV local"/>
+                            </ComboBox>
+                            <StackPanel x:Name="NoiseFields">
+                                <Button x:Name="ChooseWavButton" Content="Elegir WAV de ruido…" Style="{StaticResource SimulationButton}"
+                                        Margin="0,5,0,0" Visibility="Collapsed" Click="ChooseWav_Click"/>
+                                <TextBlock x:Name="NoiseWavStatus" Style="{StaticResource SimulationHint}" Visibility="Collapsed"/>
+                                <TextBlock Text="Referencia de nivel" Style="{StaticResource SimulationLabel}"/>
+                                <ComboBox x:Name="NoiseLevel" AutomationProperties.Name="Referencia de nivel"
+                                          SelectionChanged="Noise_Changed">
+                                    <ComboBoxItem Content="SNR objetivo · dB"/>
+                                    <ComboBoxItem Content="RMS digital fijo"/>
+                                </ComboBox>
+                                <StackPanel x:Name="SnrField">
+                                    <TextBlock Text="SNR objetivo · dB" Style="{StaticResource SimulationLabel}"/>
+                                    <TextBox x:Name="Snr" AutomationProperties.Name="SNR objetivo en decibelios"/>
+                                </StackPanel>
+                                <StackPanel x:Name="RmsField">
+                                    <TextBlock Text="RMS fijo · amplitud digital" Style="{StaticResource SimulationLabel}"/>
+                                    <TextBox x:Name="NoiseRms" AutomationProperties.Name="RMS fijo de ruido"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Text="Semilla base · entera" Style="{StaticResource SimulationLabel}"/>
+                            <TextBox x:Name="Seed" AutomationProperties.Name="Semilla base"/>
+                            <Expander Header="Perturbaciones avanzadas" Margin="0,9,0,0">
+                                <StackPanel Margin="0,0,0,4">
+                                    <TextBlock Text="Atenuación de banda A / B · dB" Style="{StaticResource SimulationLabel}"/>
+                                    <UniformGrid Columns="2">
+                                        <TextBox x:Name="BandA" Margin="0,0,4,0" AutomationProperties.Name="Atenuación de banda A"/>
+                                        <TextBox x:Name="BandB" AutomationProperties.Name="Atenuación de banda B"/>
+                                    </UniformGrid>
+                                    <TextBlock Text="Silencio inicial / desplazamiento / silencio final · ms" Style="{StaticResource SimulationLabel}"/>
+                                    <UniformGrid Columns="3">
+                                        <TextBox x:Name="Leading" Margin="0,0,4,0" AutomationProperties.Name="Silencio inicial en milisegundos"/>
+                                        <TextBox x:Name="Offset" Margin="0,0,4,0" AutomationProperties.Name="Desplazamiento en milisegundos"/>
+                                        <TextBox x:Name="Trailing" AutomationProperties.Name="Silencio final en milisegundos"/>
+                                    </UniformGrid>
+                                    <TextBlock Text="Reflexiones · retardo (ms) | ganancia" Style="{StaticResource SimulationLabel}"/>
+                                    <TextBox x:Name="Reflections" AcceptsReturn="True" TextWrapping="Wrap"
+                                             MaxHeight="90" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Reflexiones"/>
+                                    <TextBlock Text="Tonos · Hz | amplitud | fase (°) | inicio (ms) | duración (ms)" Style="{StaticResource SimulationLabel}"/>
+                                    <TextBox x:Name="Tones" AcceptsReturn="True" TextWrapping="Wrap"
+                                             MaxHeight="90" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Tonos interferentes"/>
+                                    <TextBlock Text="Ingresá una reflexión o tono por línea. Dejá vacío para desactivar." Style="{StaticResource SimulationHint}"/>
+                                    <TextBlock Text="Impulsos · cantidad / amplitud / duración (ms)" Style="{StaticResource SimulationLabel}"/>
+                                    <UniformGrid Columns="3">
+                                        <TextBox x:Name="ImpulseCount" Margin="0,0,4,0" AutomationProperties.Name="Cantidad de impulsos"/>
+                                        <TextBox x:Name="ImpulseAmplitude" Margin="0,0,4,0" AutomationProperties.Name="Amplitud de impulsos"/>
+                                        <TextBox x:Name="ImpulseDuration" AutomationProperties.Name="Duración de impulsos en milisegundos"/>
+                                    </UniformGrid>
+                                    <ComboBox x:Name="ImpulsePlacement" Margin="0,4,0,0" AutomationProperties.Name="Posición de impulsos">
+                                        <ComboBoxItem Content="Aleatoria"/>
+                                        <ComboBoxItem Content="Cabecera · inyección controlada"/>
+                                        <ComboBoxItem Content="Datos · inyección controlada"/>
+                                    </ComboBox>
+                                    <TextBlock Text="Límite de saturación · vacío desactiva" Style="{StaticResource SimulationLabel}"/>
+                                    <TextBox x:Name="ClipLimitInput" AutomationProperties.Name="Límite de saturación"/>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SimulationSection}">
+                        <StackPanel>
+                            <TextBlock Text="SERIE DE ENSAYOS" Style="{StaticResource SignalStudioHeading}"/>
+                            <TextBlock Text="Repeticiones por valor · 1–20" Style="{StaticResource SimulationLabel}"/>
+                            <TextBox x:Name="Repetitions" AutomationProperties.Name="Repeticiones por valor"/>
+                            <TextBlock Text="Barrido" Style="{StaticResource SimulationLabel}"/>
+                            <ComboBox x:Name="Sweep" AutomationProperties.Name="Parámetro de barrido"
+                                      SelectionChanged="Sweep_Changed">
+                                <ComboBoxItem Content="Mismo canal"/>
+                                <ComboBoxItem Content="SNR objetivo"/>
+                                <ComboBoxItem Content="Atenuación"/>
+                                <ComboBoxItem Content="Perfiles FDM"/>
+                            </ComboBox>
+                            <TextBlock x:Name="SweepHint" Style="{StaticResource SimulationHint}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="ResultsScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Resultados de simulación">
+                <StackPanel>
+                    <Border Style="{StaticResource SimulationSection}">
+                        <StackPanel>
+                            <TextBlock Text="RESULTADOS" Style="{StaticResource SignalStudioHeading}"/>
+                            <TextBlock x:Name="ResultsIntro" Text="Los resultados aparecerán después del primer ensayo."
+                                       Style="{StaticResource SimulationHint}"/>
+                            <StackPanel x:Name="ResultsControls" Visibility="Collapsed">
+                                <TextBlock Text="Ensayo individual" Style="{StaticResource SimulationLabel}"/>
+                                <ComboBox x:Name="TrialSelector" MaxDropDownHeight="260" AutomationProperties.Name="Ensayo individual"
+                                          SelectionChanged="Trial_Changed" DisplayMemberPath="Label"/>
+                                <TextBlock x:Name="TrialOutcome" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                                <TextBlock x:Name="TrialInfo" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                                <Expander Header="Niveles y diagnóstico de sincronización" Margin="0,7,0,0">
+                                    <TextBlock x:Name="TrialDetails" TextWrapping="Wrap" Margin="4"/>
+                                </Expander>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button x:Name="CsvButton" Content="Exportar CSV" Style="{StaticResource SimulationButton}" Click="SaveCsv_Click"/>
+                                    <Button x:Name="SaveConfigurationButton" Content="Guardar JSON del ensayo" Style="{StaticResource SimulationButton}"
+                                            Click="SaveConfiguration_Click"/>
+                                    <Button x:Name="InspectButton" Content="Inspeccionar señales" Style="{StaticResource SimulationButton}" Click="Inspect_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Expander x:Name="AggregateSection" Header="Resultados agregados" Visibility="Collapsed" Margin="0,0,0,6">
+                        <Border Style="{StaticResource SimulationSection}">
+                            <StackPanel>
+                                <ComboBox x:Name="GroupSelector" DisplayMemberPath="Label" AutomationProperties.Name="Grupo de resultados"
+                                          SelectionChanged="Group_Changed"/>
+                                <TextBlock x:Name="AggregateText" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Expander>
+                    <StackPanel x:Name="ReceptionRows"/>
+                    <Expander x:Name="SignalSection" Header="Señales y espectro" Visibility="Collapsed" Margin="0,0,0,6">
+                        <Border Style="{StaticResource SimulationSection}">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <Button x:Name="SaveOriginalButton" Content="Guardar WAV original" Style="{StaticResource SimulationButton}" Click="SaveOriginal_Click"/>
+                                    <Button x:Name="SaveDegradedButton" Content="Guardar WAV degradado" Style="{StaticResource SimulationButton}" Click="SaveDegraded_Click"/>
+                                </WrapPanel>
+                                <TextBlock Text="Las ondas comparten la escala de amplitud." Style="{StaticResource SimulationHint}"/>
+                                <TextBlock Text="Original · amplitud digital / tiempo" Style="{StaticResource SimulationLabel}"/>
+                                <visual:WaveformView x:Name="OriginalWave"/>
+                                <TextBlock Text="Degradada · amplitud digital / tiempo" Style="{StaticResource SimulationLabel}"/>
+                                <visual:WaveformView x:Name="DegradedWave"/>
+                                <TextBlock Text="Espectro · Hz / dB relativos al máximo de cada señal" Style="{StaticResource SimulationLabel}"/>
+                                <TextBlock Text="Original (celeste) · degradada (violeta). Ventanas Hann de 4096 muestras." Style="{StaticResource SimulationHint}"/>
+                                <Viewbox MaxWidth="650" Stretch="Uniform" HorizontalAlignment="Stretch" Margin="0,6,0,0">
+                                    <Canvas x:Name="SpectrumCanvas" Width="520" Height="152" Background="#0B1525"/>
+                                </Viewbox>
+                            </StackPanel>
+                        </Border>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

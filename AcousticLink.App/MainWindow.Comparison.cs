@@ -53,13 +53,14 @@ public partial class MainWindow
         if (!IsInitialized || !ReferenceEquals(e.OriginalSource, AnalysisTools)) return;
         bool comparison = (AnalysisTools.SelectedItem as TabItem)?.Header?.ToString() == "Comparación";
         bool walkthrough = (AnalysisTools.SelectedItem as TabItem)?.Header?.ToString() == "Recorrido";
-        if ((comparison || walkthrough) && AnalysisSettingsToggle.IsChecked == true)
+        bool hideCaptureSettings = comparison || walkthrough || ReferenceEquals(AnalysisTools.SelectedItem, AcousticSimulationTab);
+        if (hideCaptureSettings && AnalysisSettingsToggle.IsChecked == true)
         {
             AnalysisSettingsToggle.IsChecked = false;
             WorkspacePanel_Click(AnalysisSettingsToggle, new RoutedEventArgs());
         }
-        AnalysisLegacyToolbar.Visibility = comparison || walkthrough ? Visibility.Collapsed : Visibility.Visible;
-        AnalysisConfigurationWarning.Visibility = comparison || walkthrough ? Visibility.Collapsed : Visibility.Visible;
+        AnalysisLegacyToolbar.Visibility = hideCaptureSettings ? Visibility.Collapsed : Visibility.Visible;
+        AnalysisConfigurationWarning.Visibility = hideCaptureSettings ? Visibility.Collapsed : Visibility.Visible;
         if (comparison) ComparisonSource_Changed(ComparisonSourceCombo, e);
     }
 
