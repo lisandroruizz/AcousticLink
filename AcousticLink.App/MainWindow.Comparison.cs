@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using AcousticLink.App.Audio;
 using AcousticLink.App.Experiments;
 using AcousticLink.App.Signals;
 
@@ -12,8 +13,10 @@ namespace AcousticLink.App;
 
 public partial class MainWindow
 {
+    private static readonly IReadOnlyList<object> ObservedFdmProfiles = ["No informado", .. FdmAmplitudeProfiles.All];
     private readonly List<ComparisonTrial> comparisonHistory = [];
     private CancellationTokenSource? comparisonCancellation;
+    private SelectedAudioRecording? comparisonProfileRecording;
 
     private void AnalysisSummary_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -41,8 +44,6 @@ public partial class MainWindow
 
     private void InitializeComparison()
     {
-        ComparisonProfileCombo.ItemsSource = FdmAmplitudeProfiles.All;
-        ComparisonProfileCombo.SelectedIndex = 0;
         ComparisonSource_Changed(ComparisonSourceCombo, new RoutedEventArgs());
     }
 
@@ -65,7 +66,7 @@ public partial class MainWindow
     private void ComparisonSource_Changed(object sender, RoutedEventArgs e)
     {
         if (ComparisonModeCombo is null || ComparisonSourceCombo is null || ComparisonHammingCheck is null ||
-            ComparisonErasureCheck is null || ComparisonSnrText is null) return;
+            ComparisonErasureCheck is null || ComparisonSnrText is null || ComparisonProfileCombo is null) return;
         bool generated = ComparisonSourceCombo.SelectedIndex == 0;
         ComparisonModeCombo.IsEnabled = !generated;
         ComparisonReferenceCheck.IsEnabled = !generated;
@@ -75,9 +76,21 @@ public partial class MainWindow
         ComparisonSnrText.IsEnabled = ComparisonSeedText.IsEnabled = ComparisonRepeatText.IsEnabled = generated;
         if (!generated) ComparisonRepeatText.Text = "1";
         var selected = audioSelection.Current;
+        UpdateComparisonProfile(generated, selected);
         ComparisonSelectedAudioText.Text = generated ? "Fuente actual: señal digital generada; par BFSK/FDM"
             : selected is null ? "Audio seleccionado: No disponible. Elegí una captura finalizada o WAV en Receptor."
             : $"Audio seleccionado: {selected.Source} · {selected.Audio.SampleRate} Hz";
+    }
+
+    private void UpdateComparisonProfile(bool generated, SelectedAudioRecording? recording)
+    {
+        IReadOnlyList<object> profiles = generated ? FdmAmplitudeProfiles.All : ObservedFdmProfiles;
+        bool sourceChanged = !ReferenceEquals(ComparisonProfileCombo.ItemsSource, profiles);
+        if (sourceChanged) ComparisonProfileCombo.ItemsSource = profiles;
+        if (sourceChanged || (!generated && !ReferenceEquals(comparisonProfileRecording, recording)))
+            ComparisonProfileCombo.SelectedIndex = 0;
+        comparisonProfileRecording = generated ? null : recording;
+        ComparisonProfileCombo.IsEnabled = generated || ComparisonModeCombo.SelectedIndex == 1;
     }
 
     private void ComparisonCancel_Click(object sender, RoutedEventArgs e) => comparisonCancellation?.Cancel();
@@ -95,7 +108,9 @@ public partial class MainWindow
             bool hamming = ComparisonHammingCheck.IsChecked == true;
             bool recover = hamming && ComparisonErasureCheck.IsChecked == true;
             bool references = ComparisonReferenceCheck.IsChecked == true;
-            var profile = ((FdmAmplitudeSetting)ComparisonProfileCombo.SelectedItem).Profile;
+            var selected = generated ? null : audioSelection.Current;
+            UpdateComparisonProfile(generated, selected);
+            var profile = (ComparisonProfileCombo.SelectedItem as FdmAmplitudeSetting)?.Profile;
             if (id.Length == 0) throw new ArgumentException("Indicá un identificador de serie.");
             if (!int.TryParse(ComparisonRepeatText.Text, out int repeat) || repeat is < 1 or > 10)
                 throw new ArgumentException("Las repeticiones deben estar entre 1 y 10.");
@@ -116,7 +131,6 @@ public partial class MainWindow
                 if (generated || ComparisonModeCombo.SelectedIndex == 1)
                     _ = new AcousticLink.App.Protocol.BfskTextModem().Build(b, hamming);
             }
-            var selected = generated ? null : audioSelection.Current;
             if (!generated && selected is null) throw new InvalidOperationException("Seleccioná primero un WAV o una captura finalizada.");
             if (!generated && repeat != 1) throw new ArgumentException("El mismo WAV o captura es una sola observación; realizá nuevas capturas para repetir el ensayo.");
             var proposedIds = Enumerable.Range(1, repeat).SelectMany(n => generated
@@ -137,7 +151,7 @@ public partial class MainWindow
                 if (generated)
                 {
                     var pair = await Task.Run(() => new ComparisonExperiment().RunPair($"{id}-{index + 1}", a, b,
-                        hamming, snr, checked(seed + index * 3), profile, cancellation.Token), cancellation.Token);
+                        hamming, snr, checked(seed + index * 3), profile ?? FdmAmplitudeProfile.Original, cancellation.Token), cancellation.Token);
                     comparisonHistory.Add(pair.Bfsk); comparisonHistory.Add(pair.Fdm);
                 }
                 else
@@ -151,7 +165,7 @@ public partial class MainWindow
             }
             RefreshComparisonHistory();
             ComparisonStatusText.Text = generated ? $"Finalizado: {repeat} pares generados y procesados. No son mediciones acústicas."
-                : $"Finalizado: {repeat} análisis del mismo audio; una sola observación acústica de origen.";
+                : $"Finalizado: {repeat} análisis del mismo audio seleccionado.";
         }
         catch (OperationCanceledException) { ComparisonStatusText.Text = "Cancelado; se conservan los ensayos completos anteriores."; RefreshComparisonHistory(); }
         catch (Exception ex) { ComparisonStatusText.Text = "Error: " + ex.Message; RefreshComparisonHistory(); }

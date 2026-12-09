@@ -26,7 +26,11 @@ foreach (bool b in new[] { false, true })
     for (int i = 0; i < 4; i++)
     {
         double expected = i == (a ? 1 : 0) ? setting.ChannelA * setting.ChannelA / 2 : i == (b ? 3 : 2) ? setting.ChannelB * setting.ChannelB / 2 : 0;
-        Require(double.IsFinite(frame.Energy(i)) && frame.Energy(i) >= 0 && Math.Abs(frame.Energy(i) - expected) < 1e-9, "Potencia real, simultaneidad y separación de cuatro portadoras");
+        // El redondeo de las muestras float32 escala con la amplitud. Mantener 1e-9
+        // para las portadoras ausentes y los niveles originales.
+        double tolerance = Math.Max(1e-9, expected * 1e-7);
+        Require(double.IsFinite(frame.Energy(i)) && frame.Energy(i) >= 0 && Math.Abs(frame.Energy(i) - expected) < tolerance,
+            "Potencia real, simultaneidad y separación de cuatro portadoras");
     }
     Require(map.WindowSamples == rate / 50 && map.HopSamples == rate / 100 && map.Signal.Duration == 1, "Ventana/paso/tasa/duración reales");
     Require(map.Windows[0].StartSample == 0 && map.Windows[^1].StartSample + map.Windows[^1].SampleCount == samples.Length, "Cobertura temporal hasta el final");

@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using AcousticLink.App;
+using AcousticLink.App.Signals;
 
 // Prueba de enlaces y estados WPF sin reproducir ni abrir dispositivos de audio.
 Exception? failure = null;
@@ -72,6 +73,13 @@ var thread = new Thread(() =>
         var configuration = (StackPanel)Find<Border>("DashboardConfiguration").Child;
         var dashboardHamming = configuration.Children.OfType<Wpf.Ui.Controls.ToggleSwitch>().Single();
         var dashboardProfile = configuration.Children.OfType<ComboBox>().Single();
+        var transmitterProfile = Find<ComboBox>("FdmProfileComboBox");
+        Require(transmitterProfile.SelectedItem is FdmAmplitudeSetting { Profile: FdmAmplitudeProfile.Original } &&
+            transmitterProfile.Items.Count == 6 && dashboardProfile.Items.Count == 6 &&
+            Find<ComboBox>("ComparisonProfileCombo").Items.Count == 6 &&
+            Find<ComboBox>("ExperimentProfileComboBox").Items.Count == 7, "Seis perfiles disponibles y Original predeterminado");
+        Require(transmitterProfile.Items.Cast<FdmAmplitudeSetting>().All(option => option.Label.Contains("A=") && option.Label.Contains("B=")),
+            "Los seis perfiles muestran amplitudes por canal");
         dashboardHamming.IsChecked = true;
         dashboardProfile.SelectedIndex = 1;
         Pump();
@@ -83,6 +91,32 @@ var thread = new Thread(() =>
         Pump();
         Require(Find<System.Windows.Controls.Primitives.ToggleButton>("UseHammingTransmitCheckBox").IsChecked == false &&
             Find<ComboBox>("FdmProfileComboBox").SelectedIndex == 0, "Regreso a modo original");
+        transmitterProfile.SelectedItem = FdmAmplitudeProfiles.Get(FdmAmplitudeProfile.BoostedChannelB);
+        Pump();
+        Require(dashboardProfile.SelectedItem is FdmAmplitudeSetting { Profile: FdmAmplitudeProfile.BoostedChannelB },
+            "Un perfil nuevo elegido en Emisor se refleja en Panel general");
+        Require(Find<TextBlock>("FdmTechnicalProfileText").Text.StartsWith(FdmAmplitudeProfiles.Get(FdmAmplitudeProfile.BoostedChannelB).Label),
+            "La prueba técnica de tonos muestra la amplitud del perfil activo");
+        transmitterProfile.SelectedIndex = 0;
+        var comparisonSource = Find<ComboBox>("ComparisonSourceCombo");
+        var comparisonMode = Find<ComboBox>("ComparisonModeCombo");
+        var comparisonProfile = Find<ComboBox>("ComparisonProfileCombo");
+        comparisonSource.SelectedIndex = 1;
+        Pump();
+        Require(!comparisonProfile.IsEnabled, "El perfil FDM no aplica al audio observado en modo BFSK");
+        comparisonMode.SelectedIndex = 1;
+        Pump();
+        Require(comparisonProfile.IsEnabled && comparisonProfile.Items.Count == 7 &&
+            Equals(comparisonProfile.SelectedItem, "No informado"), "Comparación FDM observada comienza sin perfil declarado");
+        comparisonProfile.SelectedItem = FdmAmplitudeProfiles.Get(FdmAmplitudeProfile.BoostedChannelA);
+        Require(comparisonProfile.SelectedItem is FdmAmplitudeSetting { Profile: FdmAmplitudeProfile.BoostedChannelA },
+            "Comparación acepta un perfil explícito para audio observado");
+        comparisonSource.SelectedIndex = 0;
+        comparisonMode.SelectedIndex = 0;
+        Pump();
+        Require(comparisonProfile.Items.Count == 6 &&
+            comparisonProfile.SelectedItem is FdmAmplitudeSetting { Profile: FdmAmplitudeProfile.Original },
+            "Comparación generada recupera Original por defecto");
         editorA.Text = ""; Pump();
         Require(!Find<Button>("TransmitFdmTextButton").IsEnabled && Find<TextBlock>("FdmTextInfoText").Text.Contains("Canal A") && !Find<TextBlock>("FdmTextInfoText").Text.Contains("255"), "Límite FDM y canal específico para texto vacío");
         typeof(MainWindow).GetMethod("TransmitFdmText_Click", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, new object[] { window, new RoutedEventArgs() });
@@ -167,7 +201,7 @@ var thread = new Thread(() =>
         {
             System.IO.Directory.CreateDirectory(args[1]);
             void Capture(string name, int width, int height, int mode, int tool, int section = 1, int technical = -1,
-                string? state = null, string? captureState = null)
+                string? state = null, string? captureState = null, bool scrollToProfile = false)
             {
                 window.Width = width; window.Height = height;
                 Find<ComboBox>("TransmitModeComboBox").SelectedIndex = mode;
@@ -176,6 +210,11 @@ var thread = new Thread(() =>
                 if (tool == 1)
                     ((TabControl)((TabItem)tools.Items[1]).Content).SelectedIndex = technical < 0 ? mode == 0 ? 0 : 1 : technical;
                 Pump();
+                if (scrollToProfile)
+                {
+                    Find<StackPanel>("FdmProfilePanel").BringIntoView();
+                    Pump();
+                }
                 var frame = new DispatcherFrame();
                 var settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
                 settle.Tick += (_, _) => { settle.Stop(); frame.Continue = false; };
@@ -197,6 +236,12 @@ var thread = new Thread(() =>
             Capture("bfsk-1366.png", 1366, 768, 0, 0);
             Capture("fdm-125-logical.png", 1093, 614, 1, 0);
             Capture("fdm-minimum.png", 820, 600, 1, 0);
+            transmitterProfile.SelectedItem = FdmAmplitudeProfiles.Get(FdmAmplitudeProfile.ReinforcedBalanced);
+            Capture("fdm-reforzado-1366.png", 1366, 768, 1, 0);
+            Capture("fdm-reforzado-125-logical.png", 1093, 614, 1, 0);
+            Capture("fdm-reforzado-minimum.png", 820, 600, 1, 0, scrollToProfile: true);
+            Capture("technical-fdm-reforzado.png", 1180, 740, 1, 1);
+            transmitterProfile.SelectedIndex = 0;
             Capture("technical-bfsk.png", 1180, 740, 0, 1);
             Capture("technical-fdm.png", 1180, 740, 1, 1);
             Capture("technical-fdm-minimum.png", 820, 600, 1, 1);

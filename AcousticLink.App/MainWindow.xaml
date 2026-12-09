@@ -76,7 +76,7 @@
                 <TextBlock Text="{Binding Text, ElementName=TransmitConfigurationTitle}" FontWeight="SemiBold"/>
                 <ui:ToggleSwitch Content="Usar Hamming (7,4)" IsChecked="{Binding IsChecked, ElementName=UseHammingTransmitCheckBox, Mode=TwoWay}" IsEnabled="{Binding IsEnabled, ElementName=UseHammingTransmitCheckBox}"/>
                 <TextBlock Text="{Binding Text, ElementName=TransmitModeSummaryText}" Style="{StaticResource Caption}"/>
-                <ComboBox ItemsSource="{Binding ItemsSource, ElementName=FdmProfileComboBox}" SelectedItem="{Binding SelectedItem, ElementName=FdmProfileComboBox, Mode=TwoWay}" IsEnabled="{Binding IsEnabled, ElementName=FdmProfileComboBox}" Visibility="{Binding Visibility, ElementName=FdmProfilePanel}" Margin="0,6,0,4"/>
+                <ComboBox ItemsSource="{Binding ItemsSource, ElementName=FdmProfileComboBox}" SelectedItem="{Binding SelectedItem, ElementName=FdmProfileComboBox, Mode=TwoWay}" IsEnabled="{Binding IsEnabled, ElementName=FdmProfileComboBox}" Visibility="{Binding Visibility, ElementName=FdmProfilePanel}" ToolTip="{Binding Text, ElementName=FdmProfileHint}" Margin="0,6,0,4"/>
                 <Expander Header="Composición de las tramas" Margin="0,4,0,4"><TextBlock Text="{Binding Text, ElementName=FdmTextInfoText}"/></Expander>
                 <TextBlock Text="{Binding Text, ElementName=TransmitDurationText}" FontSize="16" Margin="0,4,0,4"/>
                 <Button Content="Transmitir mensajes" Style="{StaticResource Primary}" Click="TransmitFdmText_Click" IsEnabled="{Binding IsEnabled, ElementName=TransmitFdmTextButton}"/>
@@ -167,7 +167,11 @@
                     <StackPanel x:Name="TransmitDetailsPanel" Grid.Column="2">
                       <Border Style="{StaticResource TransmitterStudioPanel}"><StackPanel>
                         <TextBlock x:Name="TransmitConfigurationTitle" Text="CONFIGURACIÓN FDM" Style="{StaticResource TransmitterEyebrow}"/>
-                        <StackPanel x:Name="FdmProfilePanel"><TextBlock Text="Perfil de amplitud" Margin="0,0,0,4"/><ComboBox x:Name="FdmProfileComboBox" Style="{StaticResource InspectorSelector}" SelectionChanged="WalkthroughProfile_Changed" Margin="0,0,0,12"/></StackPanel>
+                        <StackPanel x:Name="FdmProfilePanel" Margin="0,0,0,12">
+                          <TextBlock Text="Amplitud digital por canal" Margin="0,0,0,4"/>
+                          <ComboBox x:Name="FdmProfileComboBox" Style="{StaticResource InspectorSelector}" SelectionChanged="WalkthroughProfile_Changed"/>
+                          <TextBlock x:Name="FdmProfileHint" Text="Los perfiles reforzados aumentan el nivel digital. Si el parlante o el micrófono distorsionan, reducí el volumen o elegí un perfil menor." Style="{StaticResource Caption}" Margin="0,6,0,0"/>
+                        </StackPanel>
                         <ui:ToggleSwitch x:Name="UseHammingTransmitCheckBox" Content="Usar Hamming (7,4)" IsChecked="False" Checked="HammingTransmit_Changed" Unchecked="HammingTransmit_Changed"/>
                         <TextBlock Text="Hamming corrige ciertos errores del bloque; la cabecera queda fuera. Seleccioná la misma opción en el receptor." Style="{StaticResource Caption}" Margin="0,8,0,0"/>
                       </StackPanel></Border>
@@ -245,7 +249,11 @@
                         </StackPanel></Border>
                         <Border Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource TransmitterActionPanel}"><StackPanel>
                         <TextBlock Text="MEZCLA SIMULTÁNEA" Style="{StaticResource TransmitterEyebrow}"/>
-                        <TextBlock Text="Amplitudes según perfil · límite teórico conjunto: 0,15 · mono, 48 kHz" Style="{StaticResource Caption}" />
+                        <TextBlock x:Name="FdmTechnicalProfileText" Style="{StaticResource Caption}">
+                          <TextBlock.Text>
+                            <Binding Path="SelectedItem.Label" ElementName="FdmProfileComboBox" StringFormat="{}{0} · mono, 48 kHz"/>
+                          </TextBlock.Text>
+                        </TextBlock>
                         <Button x:Name="PlayFdmButton" Content="Reproducir ambos tonos" Padding="12" Margin="0,8,0,0" Click="PlayFdm_Click" />
                         <TextBlock x:Name="FdmStatusText" Style="{StaticResource Caption}" Margin="0,8,0,0" />
                         </StackPanel></Border>
@@ -458,13 +466,14 @@
   <TextBlock Text="Identificador de serie"/><TextBox x:Name="ComparisonIdText" Text="serie-1"/>
   <TextBlock Text="Fuente" Margin="0,8,0,0"/><ComboBox x:Name="ComparisonSourceCombo" SelectedIndex="0" SelectionChanged="ComparisonSource_Changed"><ComboBoxItem Content="Generada · par BFSK/FDM"/><ComboBoxItem Content="Audio seleccionado · WAV/micrófono"/></ComboBox>
   <TextBlock x:Name="ComparisonSelectedAudioText" Text="Fuente actual: señal digital generada" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,4,0,0"/>
-  <TextBlock Text="Modalidad del audio seleccionado" Margin="0,8,0,0"/><ComboBox x:Name="ComparisonModeCombo" SelectedIndex="0"><ComboBoxItem Content="BFSK"/><ComboBoxItem Content="FDM"/></ComboBox>
+  <TextBlock Text="Modalidad del audio seleccionado" Margin="0,8,0,0"/><ComboBox x:Name="ComparisonModeCombo" SelectedIndex="0" SelectionChanged="ComparisonSource_Changed"><ComboBoxItem Content="BFSK"/><ComboBoxItem Content="FDM"/></ComboBox>
   <CheckBox x:Name="ComparisonReferenceCheck" Content="Conozco los textos transmitidos" IsChecked="True" Margin="0,8,0,0"/>
   <TextBlock Text="Texto A (1–8 bytes UTF-8)" Margin="0,8,0,0"/><TextBox x:Name="ComparisonAText" Text="Hola"/>
   <TextBlock Text="Texto B (FDM o par generado)" Margin="0,8,0,0"/><TextBox x:Name="ComparisonBText" Text="Mundo"/>
   <CheckBox x:Name="ComparisonHammingCheck" Content="Hamming (7,4)" Margin="0,10,0,0" Checked="ComparisonSource_Changed" Unchecked="ComparisonSource_Changed"/>
   <CheckBox x:Name="ComparisonErasureCheck" Content="Recuperar borrados (audio seleccionado)"/>
-  <TextBlock Text="Perfil FDM generado / declarado" Margin="0,8,0,0"/><ComboBox x:Name="ComparisonProfileCombo"/>
+  <TextBlock Text="Perfil FDM generado / declarado" Margin="0,8,0,0"/>
+  <ComboBox x:Name="ComparisonProfileCombo" ToolTip="El par generado se ajusta al mismo RMS digital. Para un WAV o micrófono, el perfil es una declaración del emisor."/>
   <TextBlock Text="SNR de ruido blanco digital (dB)" Margin="0,8,0,0"/><TextBox x:Name="ComparisonSnrText" ToolTip="Vacío = sin ruido añadido. Entre 0 y 60 dB."/>
   <TextBlock Text="Semilla" Margin="0,8,0,0"/><TextBox x:Name="ComparisonSeedText" Text="42"/>
   <TextBlock Text="Repeticiones (1–10)" Margin="0,8,0,0"/><TextBox x:Name="ComparisonRepeatText" Text="1"/>
