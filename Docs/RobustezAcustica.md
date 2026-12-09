@@ -62,3 +62,7 @@ La solución compiló con `dotnet build AcousticLink.slnx --no-restore -p:NuGetA
 Usar FDM con «Hola»/«Mundo», captura de 20 s y los mismos dispositivos, posiciones y configuración de sonido. Empezar con Original como control y repetir con Equilibrado reforzado a igual volumen y ganancia. Usar Hamming desactivado en ambos equipos para aislar la adquisición. Si un canal queda sistemáticamente rezagado, medir primero las cuatro bandas con Calibración y ensayar el perfil que favorezca ese canal. Introducir Potenciado gradualmente y registrar cualquier cambio de volumen, ganancia o procesamiento de audio.
 
 Conservar WAV, duración de captura, distancia, equipos, configuración de audio, perfil, pico/RMS, estado de sincronización, borrados por canal y CRC. Hacer repeticiones en ambiente controlado y en el aula. Un WAV permite repetir el análisis estricto y tolerante sobre la misma recepción. El ensayo físico de esta etapa queda pendiente. Los resultados digitales no permiten establecer la causa del incidente ni estimar la mejora acústica.
+
+## Continuación con la Etapa 2
+
+El [simulador de canal](SimulacionCanalAcustico.md) usa el receptor de esta etapa con señales digitales reproducibles. Su línea base conserva la referencia, las perturbaciones y las diferencias entre sincronización, BER, CRC y texto. El escenario Aula simulada aporta una hipótesis para ensayar algoritmos. La causa del fallo observado en el aula real sigue indeterminada. Se mantienen los ensayos físicos anteriores y el plan de medición con dispositivos.

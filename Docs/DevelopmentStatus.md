@@ -1,5 +1,12 @@
 # Estado de desarrollo de AcousticLink
 
+## Simulación de canal · Etapa 2 · 09-12-2026
+
+- El [simulador digital en Análisis](SimulacionCanalAcustico.md) conserva el buffer original y procesa BFSK y FDM con el receptor vigente. Permite alterar nivel, respuesta por bandas, ecos, ruido, interferencias, posición temporal y saturación.
+- Las series y los barridos de SNR, atenuación y perfil registran condiciones y denominadores. Se pueden exportar WAV float32, CSV de simulación y configuraciones JSON. Comparación conserva su normalización y el CSV de audio observado.
+- La matriz con «Hola»/«Mundo» usa las semillas 1447–1449 y tres perfiles. El documento de simulación registra el procedimiento, los resultados y los casos reservados para la Etapa 3.
+- Aula simulada es una configuración hipotética. Esta etapa verifica ejecución digital y deja pendientes las pruebas físicas.
+
 ## Robustez acústica FDM · Etapa 1 · 09-12-2026
 
 Rama `fix/acoustic-robustness` desde `452e417` (`main` y `origin/main` al iniciar), con árbol limpio.
