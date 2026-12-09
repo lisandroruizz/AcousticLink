@@ -5,14 +5,14 @@ Esta vista reemplaza las cuatro franjas de ondas de «Cómo la interpreta». Ya 
 ## Tres zonas
 
 1. **Muestras reales**: canal, selector de símbolo sincronizado, origen y cabecera, gráfica local del símbolo completo con la ventana central realmente analizada sombreada, tiempos y cantidad de muestras. RMS y pico se calculan sobre muestras reales; los rangos precisos y medidas del símbolo completo están en ToolTip. La gráfica usa mín/máx para preservar picos y solo ajusta su escala visual.
-2. **Energías → decisión BFSK**: dos barras lineales con escala común y valores numéricos; marca de energía mínima; candidato de mayor energía; energía ganadora/perdedora; razón; criterios y resultado 0/1/?. El motivo se toma del resultado original del detector. No hay probabilidades de confianza inventadas.
+2. **Energías → decisión**. Dos barras con escala común y valores numéricos para las frecuencias del canal. En FDM, la marca amarilla indica la energía mínima. La vista diferencia el resultado 0/1/? del bit candidato y muestra el contraste normalizado. Los valores técnicos reúnen la razón de predominancia y los umbrales FDM. El motivo se toma del resultado original del detector. [Evidencia blanda](DeteccionBlanda.md)
 3. **Reconstrucción**: CRC y mensaje validado destacados; posición y campo; palabra Hamming seleccionable, siete posiciones P1/P2/D1/P4/D2/D3/D4; recibido→resultante; síndrome, inversión intentada y borrados recuperados; cuatro bits reconstruidos; byte, binario/hexadecimal y carácter solo cuando está validado. El contenido avanzado puede desplazarse dentro del inspector.
 
 ## Datos y criterios
 
 Para símbolos sincronizados, `DemodulationSelection` conserva el mismo `BfskDetectionResult` y `BfskSymbolResult` que devolvió el receptor. No llama otra vez a un detector para alimentar esa decisión. La ventana es `AnalysisStartSample` / `AnalysisSampleCount`, generalmente el 20–80 % del período de 0,1 s.
 
-Sin un símbolo sincronizado en ese instante, se reutiliza `FdmToneDetector.Analyze` sobre una ventana acústica exploratoria de hasta 60 ms. Se identifica expresamente como exploratoria, sin número ni campo de trama atribuibles. Una ventana insuficiente sigue siendo no concluyente. No se activa escucha continua.
+Sin un símbolo sincronizado en ese instante, la vista evalúa una ventana exploratoria de hasta 60 ms con `BfskToneDetector` o `FdmToneDetector`, según la modalidad seleccionada. La ventana exploratoria carece de número o campo de trama. Una ventana insuficiente sigue siendo no concluyente.
 
 `FdmDecisionDiagnostics` añade datos de solo lectura al resultado: duración, mínimos configurados y comprobaciones realmente alcanzadas. La energía se obtiene del Goertzel existente. El detector conserva el orden y las condiciones anteriores: duración mínima; energía ganadora; relación respecto de la perdedora. Si la energía falla, la relación se muestra como no evaluada. Los valores iniciales siguen siendo 40 ms, 9e-6 y 4; un detector configurado con otros valores conserva esos valores en su traza. No hay una segunda implementación de aceptación en la interfaz.
 

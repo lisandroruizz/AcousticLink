@@ -1,5 +1,16 @@
 # Estado de desarrollo de AcousticLink
 
+## Evidencia blanda de símbolos · Etapa 3 · 09-12-2026
+
+Rama `feature/soft-symbol-detection` desde `7f9720c`, cierre de Simulación de canal.
+
+- El [detector Goertzel](DeteccionBlanda.md) conserva energías, validez, predominancia firmada y candidato junto al bit categórico. El inspector muestra esta evidencia en BFSK y FDM. Los símbolos inconclusos conservan su tratamiento en las métricas, el protocolo y la reconstrucción.
+- El refinamiento FDM experimental compara los mismos borrados energéticamente válidos alrededor del mejor inicio convencional y puede adelantarlo hasta 1 ms. La referencia sigue predeterminada. Análisis permite comparar ambos criterios sobre cada búfer efectivo y conserva el esquema CSV.
+- En 63 pares, ambos criterios tuvieron los mismos resultados. La atenuación Original con semilla 1447 reproduce un bloque de A con 71/72 bits comparados y CRC sin comprobar. Su símbolo inconcluso conserva un candidato 1 compatible con la referencia experimental.
+- Las 102 observaciones históricas de Simulación se regeneraron con el mismo SHA-256 del CSV publicado. La revisión WPF usó GUI programática con WAV y señales sintéticas a 1366 × 768, 1093 × 614 y 820 × 600. El render del símbolo inconcluso muestra la misma fuente en el monitor, el inspector y la barra inferior.
+- `dotnet build AcousticLink.slnx -p:NuGetAudit=false` aprobó con cero advertencias y errores. Aprobaron los 55 checks anteriores y `VerifySoftSymbolEvidence`, que incluye matemática, ajuste temporal, recepción por bloques, cancelación y coherencia de umbrales.
+- Reverberación y Aula simulada siguen sin sincronización autónoma. En Reverberación Original, un diagnóstico posterior encontró ambas cabeceras exactas a 57 ms y ambos CRC válidos al fijar manualmente ese origen. El caso permite comprobar mejoras de adquisición en la etapa siguiente. Siguen pendientes las pruebas físicas y la correlación de cabeceras.
+
 ## Simulación de canal · Etapa 2 · 09-12-2026
 
 - El [simulador digital en Análisis](SimulacionCanalAcustico.md) conserva el buffer original y procesa BFSK y FDM con el receptor vigente. Permite alterar nivel, respuesta por bandas, ecos, ruido, interferencias, posición temporal y saturación.

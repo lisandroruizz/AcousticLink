@@ -66,3 +66,7 @@ Conservar WAV, duración de captura, distancia, equipos, configuración de audio
 ## Continuación con la Etapa 2
 
 El [simulador de canal](SimulacionCanalAcustico.md) usa el receptor de esta etapa con señales digitales reproducibles. Su línea base conserva la referencia, las perturbaciones y las diferencias entre sincronización, BER, CRC y texto. El escenario Aula simulada aporta una hipótesis para ensayar algoritmos. La causa del fallo observado en el aula real sigue indeterminada. Se mantienen los ensayos físicos anteriores y el plan de medición con dispositivos.
+
+## Continuación con la Etapa 3
+
+La [evidencia blanda por símbolo](DeteccionBlanda.md) conserva el criterio tolerante de la Etapa 1 como referencia. El refinamiento experimental usa el soporte de los mismos borrados con energía válida dentro de un paso fino. El check conserva el caso con 10 ms residuales y agrega la regresión de un WAV que termina exactamente al final de la trama.
