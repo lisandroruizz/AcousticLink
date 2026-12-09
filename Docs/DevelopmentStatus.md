@@ -1,5 +1,13 @@
 # Estado de desarrollo de AcousticLink
 
+## Perfiles de transmisión FDM · Etapa 7
+
+Rama `feature/transmission-profiles` desde `7cc419d`.
+
+- [Perfiles de transmisión](PerfilesTransmision.md) incorpora Estándar (100 ms, predeterminado) y Robusto (200 ms) en FDM. Emisión y recepción requieren la misma selección. Las ventanas centrales conservan 40 %, 60 % y 80 %. Robusto usa calibración compatible y admite hasta 60 s en captura, WAV y recepción. BFSK conserva 100 ms.
+- Con 12 transmisiones digitales por perfil, Robusto validó 17 mensajes frente a 15, redujo los inconclusos observados de 44 a 3 y pasó de 3,66 a 2,04 bit/s útiles recibidos. Los cuatro controles por perfil dieron cero cabeceras falsas. Aula Original siguió sin sincronizar. La prueba física queda pendiente.
+- Aprobaron `VerifyTransmissionProfiles`, `VerifyAdvancedSynchronization`, `VerifyAdaptiveCalibration`, `VerifyAcousticCalibration`, `VerifyAcousticSimulation`, `VerifyComparisonExperiment`, `VerifyBfskFrameBoundary` y `VerifyAudioCapture`. `VerifyContinuousPaced` con Robusto, Avanzado y Completo validó dos canales, con cero rechazos en 2 880 bloques sintéticos de 5 ms. Los selectores de Emisor y Receptor se comprobaron programáticamente. Compilación y `git diff --check` aprobados.
+
 ## Cierre exacto de trama BFSK
 
 Rama `fix/bfsk-frame-boundary` desde `99f5a04`.
