@@ -1,5 +1,14 @@
 # Estado de desarrollo de AcousticLink
 
+## Candidata de robustez acústica · Etapa 11
+
+Rama `release/acoustic-robustness` desde `58b588c`, con `main` preservada.
+
+- La auditoría verificó los recorridos BFSK y FDM por WAV sintético, Receptor y Análisis. El diagnóstico orienta a revisar modalidad, duración y Hamming ante fallos de cabecera o CRC, y distingue el origen de una calibración rechazada del audio en uso. Se verificó la navegación por los ajustes de amplitud y recepción reorganizados en la etapa anterior.
+- La matriz digital validó 4/10, 7/10 y 10/10 mensajes por CRC con Estándar, Equilibrado y Máxima robustez, respectivamente. Hubo cero validaciones en seis controles negativos. Los [resultados y procedimientos de distribución](InformeCandidata.md) detallan las condiciones, tiempos y cobertura.
+- Aprobaron los 63 checks vigentes, los cinco recorridos adicionales y el control de FDM Robusto con fin exacto, desfase entre canales y truncamiento parcial. La trama máxima protegida validó ambos canales en 8 240 bloques de 5 ms con carga concurrente y cero rechazos. Se revisaron las seis secciones WPF a 1366 × 768 y 820 × 600.
+- La compilación Release dependiente de .NET Desktop Runtime 10 se preparó para Windows x64. La [validación acústica entre equipos](ValidacionAcusticaFinal.md) y la comprobación presencial del DPI y de los dispositivos quedan pendientes antes de integrar con `main`.
+
 ## Configuraciones preestablecidas y experiencia · Etapa 10
 
 Rama `feature/reception-presets` desde `3a59d1e`.
