@@ -36,7 +36,7 @@ El contexto exige origen y tasa compatibles. Para captura se exige la misma iden
 4. Iniciar la recepción. Para un archivo WAV nuevo, confirmar sus condiciones en **Receptor → Inspector → Opciones**. El selector permite volver al detector fijo. Si cambian volumen, distancia, entorno o procesamiento, repetir la medida. La aplicación compara el identificador de entrada WASAPI, el formato de captura y la tasa efectiva. La comparabilidad de los demás factores depende del procedimiento.
 5. Seleccionar un símbolo decodificado para examinar energías y decisiones. La exploración libre de muestras usa los detectores fijos de diagnóstico y el inspector identifica esa procedencia.
 
-La aplicación no guarda perfiles fuera de la sesión. Las exportaciones experimentales registran su configuración y las observaciones generadas durante las comparaciones. Las energías por portadora expresan potencia digital y no equivalen a dB SPL.
+**Archivos de calibración** permite guardar y restaurar perfiles versionados y conservar por separado los WAV de ruido y tonos. Para reproducir un ensayo, consultá [Instrumentación experimental](InstrumentacionExperimental.md). Las energías por portadora expresan potencia digital.
 
 ## Experimento reproducible
 

@@ -1,5 +1,15 @@
 # Estado de desarrollo de AcousticLink
 
+## Instrumentación experimental · 10-12-2026
+
+La Release integra `fix/analysis-reception-consistency` (`20eea63`), `feature/calibration-persistence` (`65bae74`) y `feature/measurement-traceability` (`1976244`).
+
+- Receptor y Análisis comparten la configuración de recepción, incluida la modalidad, la ventana, la calibración y la protección. Las referencias se usan para medir. En una señal digital con interferencia en los extremos de ciertos símbolos, ambos recuperaron B con 40 ms y ambos lo dejaron sin CRC válido con 60 y 80 ms.
+- Calibración guarda WAV de ruido y tonos y restaura perfiles JSON v1 con su procedencia y controles de compatibilidad. Los resultados digitales de recepción se conservaron al restaurar los perfiles.
+- Medición, Comparación y Simulación amplían los CSV al final de cada esquema. La configuración exportada pertenece a la operación ejecutada. Se comprobó también el cambio de ventana entre dos mediciones sucesivas en WPF.
+- Aprobaron los 65 checks de la regresión general, los recorridos digitales de la candidata, la compilación Release sin advertencias ni errores y `git diff --check`. Se revisaron las vistas afectadas a 1366 × 768 y 820 × 600.
+- La [guía de instrumentación](InstrumentacionExperimental.md) documenta el uso, las columnas y la repetición manual sobre los WAV físicos. Los WAV físicos del ensayo de 18,640 s no estuvieron disponibles. Se preparó un paquete Release Windows x64 dependiente de .NET Desktop Runtime 10.
+
 ## Candidata de robustez acústica · Etapa 11
 
 Rama `release/acoustic-robustness` desde `58b588c`, con `main` preservada.
