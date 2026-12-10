@@ -28,6 +28,8 @@ public sealed class AcousticCalibrationProfile
     public CalibrationOrigin Origin { get; }
     public string? DeviceId { get; }
     public DateTimeOffset CreatedAtUtc { get; }
+    public Guid Id { get; }
+    public string? DeclaredConditions { get; }
     public CalibrationLevel NoiseLevel { get; }
     public CalibrationLevel? ToneLevel { get; }
     public double? ToneStartSeconds { get; }
@@ -42,12 +44,15 @@ public sealed class AcousticCalibrationProfile
     internal AcousticCalibrationProfile(CalibrationMode mode, CalibrationOrigin origin, string? deviceId,
         CalibrationLevel noiseLevel, CarrierCalibration[] carriers, CalibrationLevel? toneLevel = null,
         double? toneStartSeconds = null, SymbolWindow centralWindow = SymbolWindow.Central60,
-        TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
+        TransmissionProfile transmissionProfile = TransmissionProfile.Standard, Guid? id = null,
+        DateTimeOffset? createdAtUtc = null, string? declaredConditions = null)
     {
         Mode = mode;
         Origin = origin;
         DeviceId = deviceId;
-        CreatedAtUtc = DateTimeOffset.UtcNow;
+        CreatedAtUtc = createdAtUtc ?? DateTimeOffset.UtcNow;
+        Id = id ?? Guid.NewGuid();
+        DeclaredConditions = declaredConditions;
         NoiseLevel = noiseLevel;
         Timing = TransmissionTiming.For(transmissionProfile);
         FullSamples = (int)Math.Round(SampleRate * Timing.SymbolSeconds);
@@ -74,7 +79,8 @@ public static class AdaptiveCalibration
 
     public static AcousticCalibrationProfile MeasureNoise(float[] samples, int rate, CalibrationMode mode,
         CalibrationOrigin origin, string? deviceId = null, CancellationToken token = default,
-        SymbolWindow centralWindow = SymbolWindow.Central60, TransmissionProfile transmissionProfile = TransmissionProfile.Standard)
+        SymbolWindow centralWindow = SymbolWindow.Central60, TransmissionProfile transmissionProfile = TransmissionProfile.Standard,
+        string? declaredConditions = null)
     {
         ArgumentNullException.ThrowIfNull(samples);
         if (!Enum.IsDefined(mode) || !Enum.IsDefined(origin)) throw new ArgumentException("Origen o modalidad inválidos.");
@@ -94,7 +100,8 @@ public static class AdaptiveCalibration
             missingInput, token);
         var carriers = new CarrierCalibration[frequencies.Length];
         for (int i = 0; i < frequencies.Length; i++) carriers[i] = new(frequencies[i], full[i], central[i]);
-        return new(mode, origin, deviceId, level, carriers, centralWindow: centralWindow, transmissionProfile: transmissionProfile);
+        return new(mode, origin, deviceId, level, carriers, centralWindow: centralWindow, transmissionProfile: transmissionProfile,
+            declaredConditions: declaredConditions);
     }
 
     private static CarrierNoise[] NoiseStatistics(float[] samples, int rate, double[] frequencies, int length, bool missingInput,
@@ -199,7 +206,8 @@ public static class AdaptiveCalibration
             carriers[i] = profile.Carriers[i] with { Tone = own, PowerGain = gain };
         }
         return new(profile.Mode, profile.Origin, profile.DeviceId, profile.NoiseLevel, carriers, level,
-            bestStart < 0 ? null : bestStart * hopSeconds, profile.CentralWindow, profile.Timing.Profile);
+            bestStart < 0 ? null : bestStart * hopSeconds, profile.CentralWindow, profile.Timing.Profile,
+            declaredConditions: profile.DeclaredConditions);
     }
 
     private static (CarrierResponse Response, double Support) EvaluateTone(double[,] energy, bool[] valid,

@@ -9,12 +9,15 @@ public sealed class CapturedAudio
 {
     private readonly object sync = new();
     private readonly float[] samples;
+    private readonly WaveFormat? originalFormat;
+    private readonly byte[]? originalBytes;
     private int count;
     private float peak;
     private double sumSquares;
     private CaptureStopReason stopReason;
     public const int DefaultMaximumSeconds = 10;
     public const int MinimumSeconds = 5;
+    internal const int MinimumCalibrationSeconds = 3;
     public const int MaximumSeconds = Signals.TransmissionTiming.StandardBufferSeconds;
     public const int ExtendedMaximumSeconds = Signals.TransmissionTiming.RobustBufferSeconds;
     public int MaximumDurationSeconds { get; }
@@ -23,15 +26,24 @@ public sealed class CapturedAudio
     public int InputChannels { get; }
 
     public CapturedAudio(int sampleRate, int inputChannels, int maximumDurationSeconds = DefaultMaximumSeconds,
-        int allowedSeconds = MaximumSeconds)
+        int allowedSeconds = MaximumSeconds) : this(sampleRate, inputChannels, maximumDurationSeconds, allowedSeconds, null)
+    {
+    }
+
+    internal CapturedAudio(int sampleRate, int inputChannels, int maximumDurationSeconds, int allowedSeconds, WaveFormat? originalFormat)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(inputChannels);
-        ValidateDuration(maximumDurationSeconds, allowedSeconds);
+        ValidateDuration(maximumDurationSeconds, allowedSeconds, originalFormat is null ? MinimumSeconds : MinimumCalibrationSeconds);
         SampleRate = sampleRate;
         InputChannels = inputChannels;
         MaximumDurationSeconds = maximumDurationSeconds;
         samples = new float[checked(sampleRate * maximumDurationSeconds)];
+        if (originalFormat is not null)
+        {
+            this.originalFormat = originalFormat;
+            originalBytes = new byte[checked(samples.Length * originalFormat.BlockAlign)];
+        }
     }
 
     // Toma posesión del arreglo privado del importador: no convierte ni copia las muestras.
@@ -51,11 +63,14 @@ public sealed class CapturedAudio
     }
 
     public static void ValidateDuration(int seconds, int allowedSeconds = MaximumSeconds)
+        => ValidateDuration(seconds, allowedSeconds, MinimumSeconds);
+
+    internal static void ValidateDuration(int seconds, int allowedSeconds, int minimumSeconds)
     {
         if (allowedSeconds is < MinimumSeconds or > ExtendedMaximumSeconds)
             throw new ArgumentOutOfRangeException(nameof(allowedSeconds));
-        if (seconds < MinimumSeconds || seconds > allowedSeconds)
-            throw new ArgumentOutOfRangeException(nameof(seconds), $"La duración máxima debe estar entre {MinimumSeconds} y {allowedSeconds} segundos.");
+        if (seconds < minimumSeconds || seconds > allowedSeconds)
+            throw new ArgumentOutOfRangeException(nameof(seconds), $"La duración máxima debe estar entre {minimumSeconds} y {allowedSeconds} segundos.");
     }
 
     public (int Count, float Peak, double Rms, double DurationSeconds, CaptureStopReason StopReason) GetMetrics()
@@ -76,16 +91,26 @@ public sealed class CapturedAudio
         lock (sync) return (count, peak);
     }
 
-    public void Append(float[] interleaved, int length)
+    public void Append(float[] interleaved, int length) => Append(interleaved, length, default);
+
+    internal void Append(float[] interleaved, int length, ReadOnlySpan<byte> rawFrames)
     {
         if (length < 0 || length > interleaved.Length || length % InputChannels != 0)
             throw new ArgumentException("El bloque debe contener cuadros completos.");
+        if (originalFormat is not null && rawFrames.Length != length / InputChannels * originalFormat.BlockAlign)
+            throw new ArgumentException("El bloque PCM original debe corresponder a los cuadros decodificados.", nameof(rawFrames));
         lock (sync)
         {
             if (stopReason != CaptureStopReason.None) return;
             // Validar el paquete completo antes de publicar muestras o alterar RMS/pico.
             foreach (float value in interleaved.AsSpan(0, length))
                 if (!float.IsFinite(value)) throw new ArgumentException("El audio recibido contiene muestras no finitas.", nameof(interleaved));
+            if (originalFormat is not null)
+            {
+                int block = originalFormat.BlockAlign;
+                int frames = Math.Min(length / InputChannels, samples.Length - count);
+                rawFrames[..(frames * block)].CopyTo(originalBytes.AsSpan(count * block));
+            }
             for (int i = 0; i < length && count < samples.Length; i += InputChannels)
             {
                 double sum = 0;
@@ -124,5 +149,17 @@ public sealed class CapturedAudio
         lock (sync) snapshotCount = count;
         using var writer = new WaveFileWriter(path, WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 1));
         writer.WriteSamples(samples, 0, snapshotCount);
+    }
+
+    public bool HasSeparateInputFormat => originalFormat is not null &&
+        (originalFormat.Encoding != WaveFormatEncoding.IeeeFloat || originalFormat.Channels != 1 || originalFormat.BitsPerSample != 32);
+
+    public void SaveOriginalWav(string path)
+    {
+        if (originalFormat is null) { SaveWav(path); return; }
+        int snapshotCount;
+        lock (sync) snapshotCount = count;
+        using var writer = new WaveFileWriter(path, originalFormat);
+        writer.Write(originalBytes!, 0, snapshotCount * originalFormat.BlockAlign);
     }
 }

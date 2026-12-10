@@ -224,6 +224,24 @@ var thread = new Thread(() =>
             Find<TextBox>("CalibrationDeviceText").Text = "Condiciones modificadas";
             Require(Find<TextBlock>("ReceiverDetectionDetail").Text.Contains("sin perfil"),
                 "Cambiar condiciones invalida también el perfil aplicado tras un reemplazo incompleto");
+            Call("RestoreCalibrationProfile", profile);
+            Require(Find<Button>("CalibrationSaveProfile").IsEnabled && apply.IsEnabled &&
+                !Find<Button>("CalibrationSaveNoiseWav").IsEnabled && !Find<Button>("CalibrationSaveToneWav").IsEnabled &&
+                Find<TextBlock>("CalibrationFileStatus").Text.Contains("estadísticas") &&
+                Find<TextBlock>("ReceiverDetectionDetail").Text.Contains("sin perfil"),
+                "Restaurar ofrece estadísticas y aplicación explícita, sin muestras ni calibración aplicada.");
+            Find<TabControl>("MainSectionsTabs").SelectedIndex = 4;
+            var files = Find<Expander>("CalibrationFilesPanel");
+            Find<Expander>("CalibrationProfileDetail").IsExpanded = false;
+            files.IsExpanded = true;
+            foreach (var (width, height) in new[] { (1366, 768), (820, 600) })
+            {
+                window.Width = width; window.Height = height;
+                Pump(); Find<Button>("CalibrationLoadProfile").BringIntoView(); Pump();
+                Require(files.IsVisible && Find<Button>("CalibrationLoadProfile").IsVisible,
+                    "Archivos de calibración accesibles también en modo compacto.");
+                Snapshot($"archivos-calibracion-{width}x{height}.png");
+            }
         }
         finally { File.Delete(path); }
         void Snapshot(string name)

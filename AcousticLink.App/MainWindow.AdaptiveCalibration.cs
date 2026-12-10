@@ -132,6 +132,7 @@ public partial class MainWindow
             (calibrationCandidate?.Origin != CalibrationOrigin.Microphone || calibrationCandidate.DeviceId is not null);
         CalibrationApplyNoiseButton.IsEnabled = enabled && HasUsableNoise;
         CalibrationApplyFullButton.IsEnabled = enabled && HasUsableTones;
+        RefreshCalibrationFileButtons();
     }
 
     private void CalibrationApplyNoise_Click(object sender, RoutedEventArgs e) => ApplyCalibration(DetectionMode.AdaptiveNoise);

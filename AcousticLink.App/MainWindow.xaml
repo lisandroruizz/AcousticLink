@@ -650,6 +650,19 @@
                 <Button x:Name="CalibrationApplyFullButton" Content="Aplicar completo" Click="CalibrationApplyFull_Click" IsEnabled="False" Margin="0,0,6,4"/>
               </WrapPanel>
               <Expander x:Name="CalibrationProfileDetail" Header="Estadísticas por portadora" Visibility="Collapsed" Margin="0,4,0,0"><StackPanel x:Name="CalibrationProfileRows" Margin="8,6,0,0"/></Expander>
+              <Expander x:Name="CalibrationFilesPanel" Header="Archivos de calibración" Margin="0,6,0,0">
+                <StackPanel Margin="8,6,0,0">
+                  <WrapPanel>
+                    <Button x:Name="CalibrationSaveNoiseWav" Content="Guardar ruido WAV" Click="CalibrationSaveNoiseWav_Click" IsEnabled="False" Margin="0,0,6,6"/>
+                    <Button x:Name="CalibrationSaveToneWav" Content="Guardar tonos WAV" Click="CalibrationSaveToneWav_Click" IsEnabled="False" Margin="0,0,6,6"/>
+                  </WrapPanel>
+                  <WrapPanel>
+                    <Button x:Name="CalibrationSaveProfile" Content="Guardar perfil" Click="CalibrationSaveProfile_Click" IsEnabled="False" Margin="0,0,6,6"/>
+                    <Button x:Name="CalibrationLoadProfile" Content="Restaurar perfil" Click="CalibrationLoadProfile_Click" Margin="0,0,6,6"/>
+                  </WrapPanel>
+                  <TextBlock x:Name="CalibrationFileStatus" Text="El perfil guarda estadísticas. Conservá los WAV por separado." TextWrapping="Wrap" Style="{StaticResource Caption}"/>
+                </StackPanel>
+              </Expander>
             </StackPanel></Border>
             <Border Background="{StaticResource ResultSurfaceBrush}" Padding="12,10" Margin="0,0,0,8"><StackPanel>
               <TextBlock Text="ENERGÍA MEDIA POR FRECUENCIA" FontWeight="SemiBold" Margin="0,0,0,5"/>

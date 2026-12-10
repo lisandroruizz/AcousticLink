@@ -2,7 +2,7 @@ using NAudio.Wave;
 
 namespace AcousticLink.App.Audio;
 
-public sealed class AudioCaptureService : IAsyncDisposable
+public sealed class AudioCaptureService(bool preserveInputWave = false) : IAsyncDisposable
 {
     private readonly SemaphoreSlim lifecycle = new(1, 1);
     private CancellationTokenSource? stop;
@@ -30,7 +30,8 @@ public sealed class AudioCaptureService : IAsyncDisposable
     public async Task StartAsync(int maximumDurationSeconds = CapturedAudio.DefaultMaximumSeconds,
         CancellationToken cancellationToken = default, int allowedSeconds = CapturedAudio.MaximumSeconds)
     {
-        CapturedAudio.ValidateDuration(maximumDurationSeconds, allowedSeconds);
+        CapturedAudio.ValidateDuration(maximumDurationSeconds, allowedSeconds,
+            preserveInputWave ? CapturedAudio.MinimumCalibrationSeconds : CapturedAudio.MinimumSeconds);
         await StartCoreAsync(maximumDurationSeconds, null, cancellationToken);
     }
 
@@ -100,7 +101,8 @@ public sealed class AudioCaptureService : IAsyncDisposable
         var waveFormat = recorder.WaveFormat;
         Volatile.Write(ref actualSampleRate, waveFormat.SampleRate);
         var captured = maximumDurationSeconds.HasValue
-            ? new CapturedAudio(waveFormat.SampleRate, waveFormat.Channels, maximumDurationSeconds.Value, CapturedAudio.ExtendedMaximumSeconds)
+            ? new CapturedAudio(waveFormat.SampleRate, waveFormat.Channels, maximumDurationSeconds.Value,
+                CapturedAudio.ExtendedMaximumSeconds, preserveInputWave ? waveFormat : null)
             : null;
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         recorder.RecordingStopped += (_, e) =>
@@ -123,7 +125,7 @@ public sealed class AudioCaptureService : IAsyncDisposable
                 Interlocked.Exchange(ref lastBufferTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
                 if (captured is not null)
                 {
-                    captured.Append(values, read);
+                    captured.Append(values, read, preserveInputWave ? bytes.AsSpan(0, read / waveFormat.Channels * waveFormat.BlockAlign) : default);
                     if (captured.GetStatus().Count >= captured.SampleCapacity) finished.TrySetResult();
                 }
                 else

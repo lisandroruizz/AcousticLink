@@ -10,7 +10,7 @@ namespace AcousticLink.App;
 
 public partial class MainWindow
 {
-    private readonly AudioCaptureService calibrationCapture = new();
+    private readonly AudioCaptureService calibrationCapture = new(preserveInputWave: true);
     private readonly AudioPlaybackService calibrationPlayback = new();
     private CancellationTokenSource? calibrationCancellation;
     private CalibrationNoise? calibrationNoise;
@@ -44,17 +44,18 @@ public partial class MainWindow
 
     private void CalibrationDevice_Changed(object sender, TextChangedEventArgs e)
     {
-        if (CalibrationNoiseText is not null && (calibrationNoise is not null || appliedCalibration is not null))
+        if (CalibrationNoiseText is not null && (calibrationNoise is not null || calibrationCandidate is not null || appliedCalibration is not null))
             InvalidateCalibration("Condiciones declaradas cambiadas; capture una nueva referencia.");
     }
 
-    private void InvalidateCalibration(string reason)
+    private void InvalidateCalibration(string reason, bool clearApplied = true)
     {
         calibrationRevision++;
         calibrationCancellation?.Cancel();
         calibrationNoise = null;
         calibrationNoiseProfile = null;
-        appliedCalibration = null;
+        if (clearApplied) appliedCalibration = null;
+        calibrationNoiseAudio = calibrationToneAudio = null;
         ReceiverWavCalibrationConfirmed.IsChecked = false;
         ShowCalibrationCandidate(null);
         RefreshDetectorControls();
@@ -107,6 +108,7 @@ public partial class MainWindow
         calibrationBusy = true;
         if (noiseStage)
         {
+            calibrationNoiseAudio = null;
             calibrationNoise = null;
             calibrationNoiseProfile = null;
             CalibrationNoiseHeading.Text = "REFERENCIA · MICRÓFONO";
@@ -144,6 +146,9 @@ public partial class MainWindow
             if (metrics.DurationSeconds < seconds * 0.8)
                 throw new InvalidOperationException($"Captura incompleta: {metrics.DurationSeconds:0.00} s reales de {seconds} s previstos.");
             float[] samples = recording.GetSamples();
+            if (revision != calibrationRevision || closing) return;
+            if (noiseStage) calibrationNoiseAudio = recording;
+            else calibrationToneAudio = recording;
             string? identity = CaptureIdentity(calibrationCapture.DeviceId, calibrationCapture.FormatDescription);
             if (noiseStage)
             {
@@ -151,7 +156,7 @@ public partial class MainWindow
                     AcousticCalibration.MeasureNoise(samples, recording.SampleRate, mode,
                         device + " · " + calibrationCapture.FormatDescription, "Micrófono", cancellation.Token, timing.Profile),
                     AdaptiveCalibration.MeasureNoise(samples, recording.SampleRate, mode, CalibrationOrigin.Microphone,
-                        identity, cancellation.Token, centralWindow, timing.Profile)), cancellation.Token);
+                        identity, cancellation.Token, centralWindow, timing.Profile, device)), cancellation.Token);
                 if (revision != calibrationRevision || closing) return;
                 ShowCalibrationNoise(result, profile);
             }
@@ -270,6 +275,7 @@ public partial class MainWindow
         calibrationBusy = true;
         if (noiseStage)
         {
+            calibrationNoiseAudio = null;
             calibrationNoise = null;
             calibrationNoiseProfile = null;
             CalibrationNoiseHeading.Text = "REFERENCIA · WAV IMPORTADO";
@@ -289,7 +295,7 @@ public partial class MainWindow
         {
             CalibrationStateText.Text = "Validando y analizando WAV…";
             CalibrationStateText.Foreground = (Brush)FindResource("ChannelABrush");
-            var (noise, result, profile) = await Task.Run(() =>
+            var (original, noise, result, profile) = await Task.Run(() =>
             {
                 var selection = new AudioRecordingSelection();
                 selection.ImportWav(dialog.FileName, cancellation.Token);
@@ -297,15 +303,18 @@ public partial class MainWindow
                 var audio = recording.Audio;
                 var samples = audio.GetSamples();
                 if (noiseStage)
-                    return (AcousticCalibration.MeasureNoise(samples, audio.SampleRate, mode, device, recording.Source, cancellation.Token, timing.Profile),
+                    return (audio, AcousticCalibration.MeasureNoise(samples, audio.SampleRate, mode, device, recording.Source, cancellation.Token, timing.Profile),
                         (CalibrationResult?)null, AdaptiveCalibration.MeasureNoise(samples, audio.SampleRate, mode,
-                            CalibrationOrigin.Wav, token: cancellation.Token, centralWindow: centralWindow, transmissionProfile: timing.Profile));
-                return ((CalibrationNoise?)null, AcousticCalibration.Analyze(samples, audio.SampleRate, mode, reference!, recording.Source,
+                            CalibrationOrigin.Wav, token: cancellation.Token, centralWindow: centralWindow, transmissionProfile: timing.Profile,
+                            declaredConditions: device));
+                return (audio, (CalibrationNoise?)null, AcousticCalibration.Analyze(samples, audio.SampleRate, mode, reference!, recording.Source,
                         cancellation.Token, comparableReference: false),
                     noiseProfile?.Origin == CalibrationOrigin.Wav
                         ? AdaptiveCalibration.MeasureTones(noiseProfile, samples, audio.SampleRate, cancellation.Token) : noiseProfile);
             }, cancellation.Token);
             if (revision != calibrationRevision || closing) return;
+            if (noiseStage) calibrationNoiseAudio = original;
+            else calibrationToneAudio = original;
             if (noise is not null && profile is not null) ShowCalibrationNoise(noise, profile);
             if (result is not null)
             {
@@ -383,6 +392,7 @@ public partial class MainWindow
 
     private void ClearCalibrationTest()
     {
+        calibrationToneAudio = null;
         ShowCalibrationCandidate(calibrationNoiseProfile);
         CalibrationSignalText.Text = "No disponible";
         CalibrationSignalHeading.Text = "PRUEBA · PENDIENTE";
