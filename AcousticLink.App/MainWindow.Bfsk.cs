@@ -149,43 +149,4 @@ public partial class MainWindow
         catch (Exception ex) { if (!closing) FdmTextStatusText.Text = $"No se pudo guardar WAV: {ex.Message}"; }
     }
 
-    private async Task ReceiveBfskTextAsync()
-    {
-        var recording = audioSelection.Current?.Audio;
-        if (recording is null || capture.IsRecording || captureBusy || analyzing) return;
-        StopLiveReception();
-        var diagnostics = StartHistoricalDiagnostics(recording);
-        var settings = SelectedRecordingDetection(audioSelection.Current);
-        historicalDetection = settings;
-        diagnostics.Note("Detector de sesión", settings.Status(recording.SampleRate, true));
-        analyzing = true; RefreshCapture();
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token);
-        textReceiveCancellation = cancellation;
-        CancelReceiveFdmTextButton.IsEnabled = true;
-        ReceivedFdmText.Text = "Buscando cabecera BFSK y procesando la señal seleccionada…";
-        ReceptionAView.Clear("Analizando canal BFSK…"); ReceptionBView.Clear("Canal B no utilizado");
-        ReceivedFrameExplorer.Clear("Analizando canal BFSK…");
-        bool hamming = UseHammingReceiveCheckBox.IsChecked == true;
-        bool erasures = hamming && RecoverReceiveErasuresCheckBox.IsChecked == true;
-        try
-        {
-            var detector = new BfskToneDetector(settings: settings);
-            var result = await Task.Run(() => new BfskTextReceiver(detector).Receive(recording.GetSamples(),
-                recording.SampleRate, cancellation.Token, hamming, erasures), cancellation.Token);
-            if (closing || cancellation.IsCancellationRequested || !ReferenceEquals(audioSelection.Current?.Audio, recording)) return;
-            var presented = BfskPresentation.AsSingleChannel(result);
-            ShowFdmReception(presented, recording);
-            FinishHistoricalDiagnostics(diagnostics, recording, presented);
-        }
-        catch (OperationCanceledException) { if (!closing) { ReceivedFdmText.Text = "Recepción BFSK cancelada."; ClearReceptionDiagnosis(ReceivedFdmText.Text); } diagnostics.Stop("Análisis posterior cancelado."); ShowReceiverDiagnostics(diagnostics); }
-        catch (Exception ex) { if (!closing) { ReceivedFdmText.Text = $"No se pudo recibir BFSK: {ex.Message}"; ClearReceptionDiagnosis(ReceivedFdmText.Text); } diagnostics.Stop("Análisis posterior detenido por error: " + ex.Message); ShowReceiverDiagnostics(diagnostics); }
-        finally
-        {
-            historicalDetection = null;
-            textReceiveCancellation = null;
-            CancelReceiveFdmTextButton.IsEnabled = false;
-            analyzing = false;
-            if (!closing) RefreshCapture();
-        }
-    }
 }

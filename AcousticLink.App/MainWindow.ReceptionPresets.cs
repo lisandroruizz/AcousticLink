@@ -87,12 +87,6 @@ public partial class MainWindow
         if (e.RemovedItems.Count > 0) combo.SelectedItem = e.RemovedItems[0];
     }
 
-    private static string DeclaredMeasurementPreset(DetectionSettings detection, FdmSynchronizationCriterion criterion,
-        FdmAmplitudeProfile? amplitude, bool hamming, bool recoverErasures) => amplitude is { } declared
-        ? FdmPresets.Choices[FdmPresets.IndexOf(detection.Timing.Profile, declared, criterion, detection.Mode,
-            detection.CentralWindow, hamming, recoverErasures)]
-        : "Amplitud de emisión sin declarar";
-
     private void RefreshTransmitPreset()
     {
         if (!presetsReady || updatingTransmitPreset) return;

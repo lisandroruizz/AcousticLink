@@ -497,13 +497,12 @@
   <Button x:Name="CancelExperimentButton" Content="Cancelar" IsEnabled="False" Click="CancelExperiment_Click" Padding="12,6" Margin="0,0,4,0"/>
   <Button x:Name="ExportExperimentButton" Content="Exportar CSV" IsEnabled="False" Click="ExportExperiment_Click" Padding="12,6"/>
  </WrapPanel></DockPanel>
- <TextBlock x:Name="AnalysisConfigurationWarning" Grid.Row="1" Text="Opciones de recepción y medición independientes." Foreground="#FFCE75" FontSize="11" Margin="8,0,0,3"/>
+ <TextBlock x:Name="AnalysisConfigurationWarning" Grid.Row="1" Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="8,0,8,3"/>
  <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition x:Name="AnalysisSettingsColumn" Width="0"/><ColumnDefinition x:Name="AnalysisDividerColumn" Width="0"/><ColumnDefinition/></Grid.ColumnDefinitions>
   <Border x:Name="AnalysisSettings" Visibility="Collapsed" Background="#101B2B" Padding="10,4"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
    <TextBlock Text="MEDICIÓN EXPERIMENTAL" FontWeight="SemiBold" Margin="0,4,0,12"/><TextBlock Text="Referencia A"/><TextBox x:Name="ExperimentExpectedATextBox" Text="Hola"/>
+   <StackPanel x:Name="AnalysisFdmSettings">
    <TextBlock Text="Referencia B" Margin="0,8,0,0"/><TextBox x:Name="ExperimentExpectedBTextBox" Text="Mundo"/>
-   <ui:ToggleSwitch x:Name="ExperimentHammingCheckBox" Content="Hamming (7,4)" IsChecked="False" Margin="0,12,0,6"/>
-   <ui:ToggleSwitch x:Name="RecoverExperimentErasuresCheckBox" Content="Recuperar borrados (?)" IsChecked="False" IsEnabled="False"/>
    <TextBlock Text="Perfil de amplitud FDM declarado" Margin="0,12,0,4"/><ComboBox x:Name="ExperimentProfileComboBox" Style="{StaticResource InspectorSelector}"/>
    <TextBlock Text="Perfil de transmisión FDM" Margin="0,8,0,2"/>
    <ComboBox x:Name="AnalysisTimingCombo" SelectedIndex="{Binding SelectedIndex, ElementName=ReceiveTimingCombo, Mode=TwoWay}"
@@ -511,6 +510,8 @@
              ToolTip="Comparte la selección del Receptor.">
      <ComboBoxItem Content="Estándar · 100 ms"/><ComboBoxItem Content="Robusto · 200 ms"/>
    </ComboBox>
+   </StackPanel>
+   <TextBlock Text="Los ajustes de recepción, incluidos Hamming y borrados, se toman del Receptor." TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,12,0,0"/>
    <TextBlock Text="Las referencias solo se usan para medir; nunca reconstruyen el mensaje." Foreground="#AABBD0" FontSize="12" Margin="0,12"/>
    <TextBlock Text="{Binding Text, ElementName=AudioSourceText}" FontSize="12"/>
   </StackPanel></ScrollViewer></Border>

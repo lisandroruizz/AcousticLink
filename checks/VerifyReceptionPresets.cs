@@ -152,6 +152,13 @@ var thread = new Thread(() =>
             "Las opciones previas de la operación se conservan y el perfil incompatible recurre a Fijo.");
         receive.SelectedIndex = 2;
 
+        Call("ReceiveFdmText_Click", window, new RoutedEventArgs());
+        Wait(() => Find<TextBlock>("ReceptionOutcomeText").Text.StartsWith("Recepción validada"));
+        Call("AnalyzeExperiment_Click", window, new RoutedEventArgs());
+        Wait(() => Find<TextBlock>("AnalysisSummaryHeadline").Text.StartsWith("Recepción validada"));
+        Require(Find<TextBlock>("AnalysisDiagnosisText").Text.Contains("decisiones disponibles: adaptativo completo"),
+            "Medición WPF sobre la misma captura simulada conserva el detector Completo.");
+
         string wav = Path.Combine(Path.GetTempPath(), $"AcousticLink-WAV-sintetico-presets-{Guid.NewGuid():N}.wav");
         try
         {
@@ -160,14 +167,12 @@ var thread = new Thread(() =>
             Call("InvalidateAudioAnalysis");
         }
         finally { File.Delete(wav); }
-        Find<ToggleButton>("ExperimentHammingCheckBox").IsChecked = true;
-        Find<ToggleButton>("RecoverExperimentErasuresCheckBox").IsChecked = true;
         Find<ComboBox>("ExperimentProfileComboBox").SelectedItem = FdmAmplitudeProfiles.Get(FdmAmplitudeProfile.Boosted);
         Call("AnalyzeExperiment_Click", window, new RoutedEventArgs());
         Wait(() => Find<TextBlock>("AnalysisSummaryHeadline").Text.StartsWith("Recepción validada"));
-        Require(Find<TextBlock>("ExperimentSummaryText").Text.Contains("Configuración medida: Personalizado") &&
-            Find<TextBlock>("AnalysisDiagnosisText").Text.Contains("Solicitud · fijo") &&
-            Find<TextBlock>("AnalysisDiagnosisText").Text.Contains("200 ms"), "Análisis identifica su configuración medida, aunque difiera del preset.");
+        Require(Find<TextBlock>("ExperimentSummaryText").Text.Contains("Hamming sí · borrados sí") &&
+            Find<TextBlock>("AnalysisDiagnosisText").Text.Contains("origen incompatible") &&
+            Find<TextBlock>("AnalysisDiagnosisText").Text.Contains("200 ms"), "Análisis congela los ajustes del Receptor y explica el respaldo WAV.");
         SimCall("ApplyImportedTransmission", requests[2]);
         Require(simPreset.SelectedIndex == 2, "La configuración serializada se identifica por los parámetros existentes.");
         Console.WriteLine("Configuraciones · predeterminados, variantes, Personalizado, BFSK, congelación, calibración y Análisis: OK");

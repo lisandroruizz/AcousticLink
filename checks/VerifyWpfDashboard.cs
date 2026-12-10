@@ -29,7 +29,7 @@ var thread = new Thread(() =>
         Require(tabs.Items.Count == 5 && tabs.SelectedIndex == 0, "Cinco secciones, dashboard inicial");
         T Find<T>(string name) => (T)window.FindName(name);
         Require(((System.Windows.Media.FontFamily)app.FindResource("MainFont")).Source.Contains("Segoe UI") && ((System.Windows.Media.FontFamily)app.FindResource("CodeFont")).Source.Contains("Consolas"), "Fuentes compartidas y alternativas disponibles");
-        foreach (string name in new[] { "UseHammingTransmitCheckBox", "UseHammingReceiveCheckBox", "ExperimentHammingCheckBox", "RecoverReceiveErasuresCheckBox", "RecoverExperimentErasuresCheckBox" })
+        foreach (string name in new[] { "UseHammingTransmitCheckBox", "UseHammingReceiveCheckBox", "RecoverReceiveErasuresCheckBox" })
         {
             var option = Find<Wpf.Ui.Controls.ToggleSwitch>(name);
             Require(option.IsChecked == false && !option.IsThreeState && Equals(option.OffContent, "Desactivado"), "Interruptores conservan predeterminados y estado semántico");

@@ -35,6 +35,7 @@ public sealed record FdmExperimentResult(DateTimeOffset AnalyzedAt, string Audio
     // Declaración manual del emisor; jamás se infiere del WAV ni se utiliza para decidir bits.
     public FdmAmplitudeProfile? DeclaredAmplitudeProfile { get; init; }
     public bool ErasureRecoveryEnabled { get; init; }
+    public RecordedReceptionSettings? Settings { get; init; }
 }
 
 public sealed class FdmExperimentAnalyzer
@@ -43,15 +44,28 @@ public sealed class FdmExperimentAnalyzer
         bool useHamming = false, string audioSource = "Sin origen especificado", CancellationToken token = default,
         FdmAmplitudeProfile? declaredAmplitudeProfile = null, bool recoverErasures = false,
         FdmSynchronizationCriterion criterion = FdmSynchronizationCriterion.Reference, DetectionSettings? detection = null)
+        => AnalyzeRecording(samples, sampleRate, expectedA, expectedB, new RecordedReceptionSettings(false, criterion,
+            detection ?? new(DetectionMode.Fixed, null, CalibrationOrigin.Simulation), useHamming, useHamming && recoverErasures),
+            audioSource, declaredAmplitudeProfile, token);
+
+    public FdmExperimentResult AnalyzeRecording(ReadOnlySpan<float> samples, int rate, string expectedA, string expectedB,
+        RecordedReceptionSettings settings, string source, FdmAmplitudeProfile? declaredAmplitude, CancellationToken token = default)
     {
-        if (declaredAmplitudeProfile.HasValue) _ = FdmAmplitudeProfiles.Get(declaredAmplitudeProfile.Value);
-        var references = new FdmTextFrameBuilder().Build(expectedA, expectedB, useHamming);
-        // El receptor decide sincronización y CRC a partir del audio, nunca de los textos esperados.
-        recoverErasures = useHamming && recoverErasures;
-        var synchronizer = new FdmFrameSynchronizer(criterion, new FdmToneDetector(settings: detection));
-        var reception = new FdmTextReceiver(synchronizer).Receive(samples, sampleRate, token, useHamming, recoverErasures);
-        return EvaluateReception(samples, sampleRate, expectedA, expectedB, useHamming, recoverErasures,
-            audioSource, declaredAmplitudeProfile, reception, token, references, synchronizer.Decoder);
+        // La referencia solo delimita las comparaciones posteriores a la recepción.
+        var reception = settings.Receive(samples, rate, token);
+        if (settings.IsBfsk)
+        {
+            var reference = new BfskTextModem().Build(expectedA, settings.Hamming);
+            var channel = BfskExperimentMeasurement.Evaluate(samples, rate, expectedA, "A", reference,
+                reception.ChannelA, reception.Synchronization.DataStartSeconds, settings.Hamming, settings.RecoverErasures,
+                token, settings.CreateBfskDetector());
+            var absent = new FdmChannelExperiment("B", "", "", "", null, null, null, reception.ChannelB, reception.ChannelB.Reason);
+            return new(DateTimeOffset.UtcNow, source, rate, samples.Length / (double)rate, settings.Hamming, reception.Synchronization,
+                channel, absent) { Settings = settings, ErasureRecoveryEnabled = settings.RecoverErasures };
+        }
+        if (declaredAmplitude.HasValue) _ = FdmAmplitudeProfiles.Get(declaredAmplitude.Value);
+        return EvaluateReception(samples, rate, expectedA, expectedB, settings.Hamming, settings.RecoverErasures, source,
+            declaredAmplitude, reception, token, receiverDecoder: settings.CreateFdmSynchronizer().Decoder) with { Settings = settings };
     }
 
     internal static FdmExperimentResult EvaluateReception(ReadOnlySpan<float> samples, int sampleRate,

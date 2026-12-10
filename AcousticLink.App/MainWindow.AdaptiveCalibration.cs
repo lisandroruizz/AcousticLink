@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using AcousticLink.App.Audio;
 using AcousticLink.App.Experiments;
+using AcousticLink.App.Protocol;
 using AcousticLink.App.Signals;
 
 namespace AcousticLink.App;
@@ -46,6 +47,16 @@ public partial class MainWindow
     private DetectionSettings SelectedRecordingDetection(SelectedAudioRecording? recording) =>
         new(SelectedDetectionMode, WavConfirmationPending(recording) ? null : appliedCalibration, RecordingOrigin(recording),
             CaptureIdentity(recording?.DeviceId, recording?.FormatDescription), SelectedCentralWindow, SelectedReceiveTiming.Profile);
+
+    private RecordedReceptionSettings SnapshotRecordedReception(SelectedAudioRecording? recording)
+    {
+        bool bfsk = IsBfskReceive;
+        bool hamming = UseHammingReceiveCheckBox.IsChecked == true;
+        var preset = ReceivePresetCombo.SelectedItem as string;
+        return new(bfsk, bfsk ? FdmSynchronizationCriterion.Reference : SelectedFdmCriterion,
+            SelectedRecordingDetection(recording), hamming, hamming && RecoverReceiveErasuresCheckBox.IsChecked == true,
+            WavConfirmationPending(recording), bfsk ? null : preset);
+    }
 
     private bool WavConfirmationPending(SelectedAudioRecording? recording) =>
         SelectedDetectionMode != DetectionMode.Fixed && appliedCalibration?.Origin == CalibrationOrigin.Wav &&

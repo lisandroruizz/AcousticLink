@@ -104,8 +104,6 @@ static void CheckWorkspace()
                             s.Detection.Adaptive is null), $"Recepción WAV de {preset.Name}, con Física/WAV sin calibración y ventanas reales.");
                     Require(Find<TextBlock>("ReceptionEvidenceText").Text.Contains($"ventana central {timing.WindowMilliseconds(preset.Window)} ms") &&
                         Find<TextBlock>("ReceptionEvidenceText").Text.Contains("decisiones disponibles: fijo"), "Diagnóstico describe ventanas y aplicación.");
-                    Toggle("ExperimentHammingCheckBox").IsChecked = preset.Hamming;
-                    Toggle("RecoverExperimentErasuresCheckBox").IsChecked = preset.RecoverErasures;
                     Combo("ExperimentProfileComboBox").SelectedItem = FdmAmplitudeProfiles.Get(preset.Amplitude);
                     Call("AnalyzeExperiment_Click", window, new RoutedEventArgs());
                     Wait(() => Field<FdmExperimentResult>("lastExperiment") is not null);

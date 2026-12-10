@@ -83,7 +83,7 @@ var thread = new Thread(() =>
         captured.Append(samples, samples.Length); captured.Complete(AcousticLink.App.Audio.CaptureStopReason.Manual); captured.SaveWav(temporaryWav);
         var selection = (AcousticLink.App.Audio.AudioRecordingSelection)typeof(MainWindow).GetField("audioSelection", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!;
         selection.ImportWav(temporaryWav);
-        foreach (string name in new[] { "UseHammingReceiveCheckBox", "ExperimentHammingCheckBox", "RecoverReceiveErasuresCheckBox", "RecoverExperimentErasuresCheckBox" }) ((System.Windows.Controls.Primitives.ToggleButton)window.FindName(name)).IsChecked = true;
+        foreach (string name in new[] { "UseHammingReceiveCheckBox", "RecoverReceiveErasuresCheckBox" }) ((System.Windows.Controls.Primitives.ToggleButton)window.FindName(name)).IsChecked = true;
         typeof(MainWindow).GetMethod("RefreshCapture", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(window, null);
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (((WaveformView)window.FindName("ReceivedWaveform")).PeakAbsolute == 0 && DateTime.UtcNow < deadline) { Pump(); Thread.Sleep(10); }

@@ -517,12 +517,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         CaptureProgressBar.Value = recording is null ? 0 : Math.Min(1, recording.GetMetrics().DurationSeconds / recording.MaximumDurationSeconds);
         if (capture.IsRecording && !captureBusy && ReferenceEquals(recording, capture.Recording) && recording is not null)
             UpdateLiveWaveform(recording);
-        bool differentModes = UseHammingReceiveCheckBox.IsChecked != ExperimentHammingCheckBox.IsChecked ||
-            (UseHammingReceiveCheckBox.IsChecked == true && ExperimentHammingCheckBox.IsChecked == true &&
-             RecoverReceiveErasuresCheckBox.IsChecked != RecoverExperimentErasuresCheckBox.IsChecked);
-        AnalysisConfigurationWarning.Text = "Análisis usa el perfil temporal y la sincronización del Receptor, con detector Fijo." +
-            (differentModes ? " Revisá Hamming y recuperación, que difieren de los ajustes del Receptor." : "");
-        AnalysisConfigurationWarning.Foreground = (System.Windows.Media.Brush)FindResource(differentModes ? "WarningBrush" : "MutedBrush");
+        AnalysisFdmSettings.Visibility = IsBfskReceive ? Visibility.Collapsed : Visibility.Visible;
+        var nextMeasurement = activeMeasurement ?? SnapshotRecordedReception(selectedAudio);
+        AnalysisConfigurationWarning.Text = (activeMeasurement is null ? "Próxima medición · " : "Medición en curso · ") +
+            DescribeRecordingSettings(nextMeasurement);
         if (!continuousSegmentRetained && !continuousHistorySelected && continuousListening is null && !capture.IsRecording && !captureBusy && recording is not null && !ReferenceEquals(waveformAudio, recording))
             _ = UpdateWaveformAsync(recording);
         var metrics = recording?.GetStatus() ?? (Count: 0, Peak: 0f);
@@ -540,8 +538,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ExportExperimentButton.IsEnabled = lastExperiment is not null && !analyzing && !capture.IsRecording && !captureBusy;
         ExperimentExpectedATextBox.IsEnabled = !analyzing;
         ExperimentExpectedBTextBox.IsEnabled = !analyzing;
-        ExperimentHammingCheckBox.IsEnabled = !analyzing;
-        RecoverExperimentErasuresCheckBox.IsEnabled = !analyzing && ExperimentHammingCheckBox.IsChecked == true;
         ExperimentProfileComboBox.IsEnabled = !analyzing;
         AudioSourceText.Text = audioSelection.Current?.Source ?? "Sin audio seleccionado.";
         CaptureFormatText.Text = audioSelection.Current?.FormatDescription ?? "Sin formato seleccionado.";
@@ -920,14 +916,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private async void ReceiveFdmText_Click(object sender, RoutedEventArgs e)
     {
-        if (IsBfskReceive) { await ReceiveBfskTextAsync(); return; }
-        var recording = audioSelection.Current?.Audio;
-        if (recording is null || capture.IsRecording || captureBusy || analyzing) return;
+        var selected = audioSelection.Current;
+        if (selected is null || capture.IsRecording || captureBusy || analyzing) return;
+        var recording = selected.Audio;
+        var options = SnapshotRecordedReception(selected);
         StopLiveReception();
         var diagnostics = StartHistoricalDiagnostics(recording);
-        var settings = SelectedRecordingDetection(audioSelection.Current);
+        var settings = options.Detection;
         historicalDetection = settings;
-        diagnostics.Note("Detector de sesión", settings.Status(recording.SampleRate, false));
+        diagnostics.Note("Detector de sesión", settings.Status(recording.SampleRate, options.IsBfsk));
         analyzing = true;
         RefreshCapture();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token);
@@ -940,15 +937,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ReceivedChannelBText.Text = "Sin resultado · análisis en curso";
         ReceivedChannelAText.Foreground = System.Windows.Media.Brushes.LightGray;
         ReceivedChannelBText.Foreground = System.Windows.Media.Brushes.LightGray;
-        bool useHamming = UseHammingReceiveCheckBox.IsChecked == true;
-        bool recoverErasures = useHamming && RecoverReceiveErasuresCheckBox.IsChecked == true;
         try
         {
-            var criterion = SelectedFdmCriterion;
-            var detector = new FdmToneDetector(settings: settings);
-            var result = await Task.Run(() => new FdmTextReceiver(new FdmFrameSynchronizer(criterion, detector))
-                .Receive(recording.GetSamples(), recording.SampleRate, cancellation.Token, useHamming, recoverErasures), cancellation.Token);
-            if (closing) return;
+            var result = await Task.Run(() => options.Receive(recording.GetSamples(), recording.SampleRate, cancellation.Token), cancellation.Token);
+            if (closing || cancellation.IsCancellationRequested || !ReferenceEquals(audioSelection.Current, selected)) return;
             ShowFdmReception(result, recording);
             FinishHistoricalDiagnostics(diagnostics, recording, result);
         }
@@ -1016,13 +1008,22 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void CancelExperiment_Click(object sender, RoutedEventArgs e) => experimentCancellation?.Cancel();
 
+    private RecordedReceptionSettings? activeMeasurement;
+
+    private static string DescribeRecordingSettings(RecordedReceptionSettings options) =>
+        $"{(options.IsBfsk ? "BFSK" : "FDM")} · {options.Detection.Timing.Label} · " +
+        $"ventana {options.Detection.Timing.WindowMilliseconds(options.Detection.CentralWindow)} ms · " +
+        $"{(options.IsBfsk ? "sincronización BFSK" : FdmSynchronizationPresentation.CriterionLabel(options.Criterion))} · " +
+        $"{DetectionLabel(options.Detection.Mode)} solicitado · Hamming {(options.Hamming ? "sí" : "no")} · " +
+        $"borrados {(options.RecoverErasures ? "sí" : "no")}";
+
     private async void AnalyzeExperiment_Click(object sender, RoutedEventArgs e)
     {
         var selected = audioSelection.Current;
         if (selected is null || capture.IsRecording || captureBusy || analyzing) return;
         string a = ExperimentExpectedATextBox.Text, b = ExperimentExpectedBTextBox.Text;
-        bool hamming = ExperimentHammingCheckBox.IsChecked == true;
-        bool recoverErasures = hamming && RecoverExperimentErasuresCheckBox.IsChecked == true;
+        var options = SnapshotRecordedReception(selected);
+        bool hamming = options.Hamming;
         FdmAmplitudeProfile? declaredProfile = (ExperimentProfileComboBox.SelectedItem as FdmAmplitudeSetting)?.Profile;
         lastExperiment = null;
         AnalysisDiagnosisText.Text = "";
@@ -1034,6 +1035,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         AnalysisPipelineText.Text = "Análisis de la grabación en curso…";
         ExperimentChannelBText.Text = "Sin resultado · medición en curso";
         analyzing = true;
+        activeMeasurement = options;
         RefreshCapture();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token);
         experimentCancellation = cancellation;
@@ -1042,13 +1044,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         AnalysisSummaryHeadline.Text = "Medición en curso · resultados aún no disponibles";
         try
         {
-            var criterion = SelectedFdmCriterion;
-            var detection = new DetectionSettings(DetectionMode.Fixed, null, RecordingOrigin(selected),
-                transmissionProfile: ConfiguredFdmReceiveProfile);
-            var result = await Task.Run(() => new FdmExperimentAnalyzer().Analyze(selected.Audio.GetSamples(), selected.Audio.SampleRate,
-                a, b, hamming, selected.Source, cancellation.Token, declaredProfile, recoverErasures, criterion, detection), cancellation.Token);
-            if (closing) return;
+            var result = await Task.Run(() => new FdmExperimentAnalyzer().AnalyzeRecording(selected.Audio.GetSamples(), selected.Audio.SampleRate,
+                a, b, options, selected.Source, declaredProfile, cancellation.Token), cancellation.Token);
+            if (closing || cancellation.IsCancellationRequested || !ReferenceEquals(audioSelection.Current, selected)) return;
             lastExperiment = result;
+            AnalysisChannelBCard.Visibility = options.IsBfsk ? Visibility.Collapsed : Visibility.Visible;
             MetricsAView.Show(result.ChannelA, result.UsesHamming);
             MetricsBView.Show(result.ChannelB, result.UsesHamming);
             HammingWordTraceView.Show(result);
@@ -1078,8 +1078,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 }
                 return summary;
             }
-            string combination = DeclaredMeasurementPreset(detection, criterion, declaredProfile, hamming, recoverErasures);
-            ExperimentSummaryText.Text = $"Origen analizado: {result.AudioSource}\nConfiguración medida: {combination}\nTransmisión FDM: {detection.Timing.Label}\nPerfil de amplitud declarado: " +
+            ExperimentSummaryText.Text = $"Origen analizado: {result.AudioSource}\nConfiguración medida: {DescribeRecordingSettings(options)}\nPerfil de amplitud declarado: " +
                 (result.DeclaredAmplitudeProfile.HasValue ? FdmAmplitudeProfiles.Get(result.DeclaredAmplitudeProfile.Value).Label : "no informado") +
                 $"\n{result.SampleRate} Hz · {result.AudioDurationSeconds:0.000} s · " +
                 (result.UsesHamming ? $"recuperación de borrados {(result.ErasureRecoveryEnabled ? "habilitada" : "deshabilitada")} · " : "") +
@@ -1089,7 +1088,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ExperimentSummaryText.Text += $"\nMedición UTC: {result.AnalyzedAt:O}";
             var metrics = selected.Audio.GetMetrics();
             var diagnosis = ReceptionDiagnosis.Describe(new(result.Synchronization, result.ChannelA.Reception, result.ChannelB.Reception),
-                false, result.SampleRate, metrics.Count, metrics.Peak, detection);
+                options.IsBfsk, result.SampleRate, metrics.Count, metrics.Peak, options.Detection, wavUnconfirmed: options.WavUnconfirmed);
             AnalysisSummaryHeadline.Text = diagnosis.Summary + $" · {result.AudioDurationSeconds:0.000} s de audio.";
             AnalysisDiagnosisText.Text = DescribeDiagnosis(diagnosis) + "\n\n";
             ExperimentDetailsText.Text = result.Synchronization.Reason + "\n" + string.Join("\n\n", new[] { result.ChannelA, result.ChannelB }.Select(c =>
@@ -1101,6 +1100,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         finally
         {
             experimentCancellation = null;
+            activeMeasurement = null;
             if (lastExperiment is null)
             {
                 AnalysisSummaryHeadline.Text = ExperimentSummaryText.Text;

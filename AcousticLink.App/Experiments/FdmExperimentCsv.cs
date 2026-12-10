@@ -24,7 +24,8 @@ public static class FdmExperimentCsv
         // Columnas nuevas al final: se conserva el orden de todas las columnas anteriores.
         header.AddRange(new[] { "recuperacion_borrados", "borrados_recuperados", "palabras_recuperadas_por_borrados", "palabras_irrecuperables", "modalidad" });
         rows.Add(Line(header));
-        foreach (var channel in new[] { result.ChannelA, result.ChannelB })
+        bool bfsk = result.Settings?.IsBfsk == true;
+        foreach (var channel in bfsk ? new[] { result.ChannelA } : [result.ChannelA, result.ChannelB])
         {
             var syncChannel = channel.Channel == "A" ? result.Synchronization.ChannelA : result.Synchronization.ChannelB;
             var fields = new List<string> { result.AnalyzedAt.ToUniversalTime().ToString("O"), CsvText.Safe(result.AudioSource), result.SampleRate.ToString(Numbers),
@@ -44,7 +45,7 @@ public static class FdmExperimentCsv
                 channel.Reception.State.ToString(), channel.Reception.CrcValid is true ? "valido" : channel.Reception.CrcValid is false ? "invalido" : "no_comprobado",
                 CsvText.Safe(channel.Diagnostic) });
             fields.AddRange(new[] { result.ErasureRecoveryEnabled ? "si" : "no", h?.RecoveredErasures.ToString(Numbers) ?? "",
-                h?.ErasureRecoveredWords.ToString(Numbers) ?? "", h?.UnrecoverableWords.ToString(Numbers) ?? "", "FDM" });
+                h?.ErasureRecoveredWords.ToString(Numbers) ?? "", h?.UnrecoverableWords.ToString(Numbers) ?? "", bfsk ? "BFSK" : "FDM" });
             rows.Add(Line(fields));
         }
         return string.Join("\r\n", rows) + "\r\n";
