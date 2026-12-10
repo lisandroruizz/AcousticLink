@@ -83,13 +83,15 @@ public sealed class FdmExperimentAnalyzer
                 new(DetectionMode.Fixed, null, CalibrationOrigin.Simulation, transmissionProfile: sync.TransmissionProfile)));
             double startA = sync.DataStartFor(true)!.Value, startB = sync.DataStartFor(false)!.Value;
             double step = decoder.Timing.SymbolSeconds * sampleRate;
-            int maximum = Math.Max(references.ChannelA.EncodedBlockBitCount, references.ChannelB.EncodedBlockBitCount);
+            int limitA = ObservedBlockLimit(reception.ChannelA, useHamming, references.ChannelA.EncodedBlockBitCount);
+            int limitB = ObservedBlockLimit(reception.ChannelB, useHamming, references.ChannelB.EncodedBlockBitCount);
+            int maximum = Math.Max(limitA, limitB);
             for (int i = 0; i < maximum; i++)
             {
                 token.ThrowIfCancellationRequested();
-                bool readA = reception.ChannelA.HeaderValid && i < references.ChannelA.EncodedBlockBitCount &&
+                bool readA = reception.ChannelA.HeaderValid && i < limitA &&
                     Math.Round(startA * sampleRate + (i + 1) * step) <= samples.Length;
-                bool readB = reception.ChannelB.HeaderValid && i < references.ChannelB.EncodedBlockBitCount &&
+                bool readB = reception.ChannelB.HeaderValid && i < limitB &&
                     Math.Round(startB * sampleRate + (i + 1) * step) <= samples.Length;
                 if (!readA && !readB) break;
                 var symbol = decoder.DecodeMessageSymbol(samples, sampleRate, readA ? startA : startB, i, token);
@@ -104,13 +106,20 @@ public sealed class FdmExperimentAnalyzer
         { DeclaredAmplitudeProfile = declaredAmplitudeProfile, ErasureRecoveryEnabled = recoverErasures };
     }
 
+    internal static int ObservedBlockLimit(FdmTextChannelResult channel, bool hamming, int unknownLengthLimit)
+    {
+        if (channel.ByteLength is not (>= 1 and <= FdmTextFrameBuilder.MaximumUtf8Bytes)) return unknownLengthLimit;
+        int bits = 8 + channel.ByteLength.Value * 8 + MessageCodec.CrcBytes * 8;
+        return hamming ? bits / 4 * 7 : bits;
+    }
+
     internal static FdmChannelExperiment Evaluate(string name, string message, FdmTextChannelFrame reference,
         string raw, FdmTextChannelResult reception, bool useHamming, CancellationToken token, bool recoverErasures)
     {
         if (!reception.HeaderValid)
             return new(name, message, reference.OriginalBlockBits, reference.EncodedBlockBits, null, null, null, reception,
                 "Sin alineación validada para este canal: BER y cobertura no calculables. " + reception.Reason);
-        var before = Compare(reference.EncodedBlockBits, raw);
+        var before = Compare(reference.EncodedBlockBits, raw[..Math.Min(raw.Length, reference.EncodedBlockBitCount)]);
         if (!useHamming)
             return new(name, message, reference.OriginalBlockBits, reference.EncodedBlockBits, before, null, null, reception,
                 "Comparación del bloque original; cabecera y relleno excluidos. " + reception.Reason);
@@ -120,8 +129,7 @@ public sealed class FdmExperimentAnalyzer
         var traces = new List<Hamming74WordTrace>();
         // La traza no incluye relleno aunque el texto de referencia tenga otra longitud.
         // Si no se pudo leer una longitud válida, solo las dos palabras de longitud son delimitables.
-        int traceLimit = reception.ByteLength is >= 1 and <= FdmTextFrameBuilder.MaximumUtf8Bytes
-            ? (8 + reception.ByteLength.Value * 8 + MessageCodec.CrcBytes * 8) / 4 * 7 : 14;
+        int traceLimit = ObservedBlockLimit(reception, hamming: true, unknownLengthLimit: 14);
         var codec = new Hamming74Codec();
         int unknownWords = 0;
         int availableWords = raw.Length / 7;
@@ -149,8 +157,8 @@ public sealed class FdmExperimentAnalyzer
         if (raw.Length % 7 != 0 && availableWords * 7 < traceLimit)
             traces.Add(new(availableWords, raw[(availableWords * 7)..], null, null, null, null, Array.Empty<int>(),
                 Hamming74TraceState.Incomplete, "Fragmento truncado: no se decodificó ni se inventaron símbolos faltantes.") { Channel = name });
-        int incompleteWords = reference.EncodedBlockBitCount / 7 - availableWords;
-        var after = Compare(reference.OriginalBlockBits, decoded.ToString());
+        int incompleteWords = Math.Max(0, reference.EncodedBlockBitCount / 7 - availableWords);
+        var after = Compare(reference.OriginalBlockBits, decoded.ToString(0, Math.Min(decoded.Length, reference.OriginalBlockBitCount)));
         return new(name, message, reference.OriginalBlockBits, reference.EncodedBlockBits, before, after,
             new(words.AsReadOnly(), unknownWords, incompleteWords) { Traces = traces.AsReadOnly() }, reception,
             "BER previa sobre bits codificados; posterior sobre bits originales. Las inversiones son intentos, no correcciones demostradas. " +

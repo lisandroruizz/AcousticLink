@@ -14,6 +14,7 @@ public partial class MainWindow
     private AcousticCalibrationProfile? calibrationCandidate;
     private AcousticCalibrationProfile? appliedCalibration;
     private DetectionSettings? historicalDetection;
+    private RecordedReceptionSettings? historicalReception;
     private (DetectionMode Mode, AcousticCalibrationProfile? Profile, CalibrationOrigin Origin, string? Device,
         string? CaptureFormat, int Rate, bool Bfsk, bool Active, bool WavPending, SymbolWindow Window,
         TransmissionProfile TransmissionProfile)? lastDetectionContext;
@@ -53,9 +54,10 @@ public partial class MainWindow
         bool bfsk = IsBfskReceive;
         bool hamming = UseHammingReceiveCheckBox.IsChecked == true;
         var preset = ReceivePresetCombo.SelectedItem as string;
+        bool wavUnconfirmed = WavConfirmationPending(recording);
         return new(bfsk, bfsk ? FdmSynchronizationCriterion.Reference : SelectedFdmCriterion,
             SelectedRecordingDetection(recording), hamming, hamming && RecoverReceiveErasuresCheckBox.IsChecked == true,
-            WavConfirmationPending(recording), bfsk ? null : preset);
+            wavUnconfirmed, bfsk ? null : preset, wavUnconfirmed ? appliedCalibration?.Id : null);
     }
 
     private bool WavConfirmationPending(SelectedAudioRecording? recording) =>
@@ -168,6 +170,8 @@ public partial class MainWindow
             CalibrationProfileText.Text += "\nConfirmá en Receptor → Opciones las condiciones de cada WAV.";
         if (candidate?.Origin == CalibrationOrigin.Microphone && candidate.DeviceId is null)
             CalibrationProfileText.Text += "\nWindows no informó la identidad del micrófono.";
+        if (!string.IsNullOrWhiteSpace(candidate?.DeclaredConditions))
+            CalibrationProfileText.Text += $"\nCondiciones declaradas del perfil · {candidate.DeclaredConditions}";
         if (candidate is not null)
         {
             foreach (var carrier in candidate.Carriers)

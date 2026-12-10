@@ -18,11 +18,17 @@ internal static class BfskExperimentMeasurement
         string raw = "";
         if (reception.HeaderValid && dataStart is double start)
         {
-            int available = (int)Math.Floor((samples.Length - start * rate + 0.000001) /
-                (BfskSequenceDecoder.BitDurationSeconds * rate));
-            int count = Math.Clamp(available, 0, frame.EncodedBlockBitCount);
-            if (count > 0)
-                raw = new BfskSequenceDecoder(detector).DecodeMessageBlock(samples, rate, start, count, token).Bits;
+            int limit = FdmExperimentAnalyzer.ObservedBlockLimit(reception, hamming, frame.EncodedBlockBitCount);
+            if (reception.Block is { } observed)
+                raw = observed.Bits[..Math.Min(observed.Symbols.Count, limit)];
+            else
+            {
+                double origin = start * rate, step = BfskSequenceDecoder.BitDurationSeconds * rate;
+                int count = 0;
+                while (count < limit && Math.Round(origin + (count + 1) * step) <= samples.Length) count++;
+                if (count > 0)
+                    raw = new BfskSequenceDecoder(detector).DecodeMessageBlock(samples, rate, start, count, token).Bits;
+            }
         }
         return FdmExperimentAnalyzer.Evaluate(channel, expected, frame, raw, reception, hamming, token, recover);
     }

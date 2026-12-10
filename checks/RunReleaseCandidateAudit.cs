@@ -55,6 +55,13 @@ static void CheckWorkspace()
                 var received = Receive();
                 Require(received.ChannelA is { CrcValid: true, Text: "Hola" } && !received.ChannelB.HeaderValid,
                     "La recepción BFSK valida el mensaje, sin canal B.");
+                Call("AnalyzeExperiment_Click", window, new RoutedEventArgs());
+                Wait(() => Field<FdmExperimentResult>("lastExperiment") is not null);
+                var monoMeasurement = Field<FdmExperimentResult>("lastExperiment")!;
+                Require(monoMeasurement.Settings?.IsBfsk == true && monoMeasurement.ChannelA.Reception.Text == "Hola" &&
+                    monoMeasurement.ChannelA.Before?.Coverage == 1 && monoMeasurement.ChannelB.Before is null &&
+                    Find<Border>("AnalysisChannelBCard").Visibility == Visibility.Collapsed,
+                    "Análisis WPF usa BFSK y mide solo A sobre la misma selección.");
                 var compared = new ComparisonExperiment().AnalyzeObserved("RC-BFSK", audio.Current!.Audio.GetSamples(), rate,
                     ExperimentMode.Bfsk, ExperimentSource.ImportedWav, audio.Current.Source, "Hola", "", true, false, false, null);
                 Require(compared.ValidFrames == 1 && compared.Channels[0].BerBefore == 0, "Análisis BFSK desde WAV.");

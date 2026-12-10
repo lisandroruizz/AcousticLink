@@ -240,6 +240,7 @@ public partial class AcousticSimulationView : UserControl
                 ? (DetectionMode)SimulationDetectionMode.SelectedIndex : DetectionMode.Fixed,
             CentralWindow = SymbolWindows.FromSelection(SimulationCentralWindow.SelectedIndex),
             TransmissionProfile = Timing.Profile,
+            RequestedPreset = IsFdm ? SimulationPresetCombo.SelectedItem as string : null,
             Background = noise == AcousticNoiseKind.Wav ? background : null
         };
     }

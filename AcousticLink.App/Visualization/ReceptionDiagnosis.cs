@@ -1,3 +1,4 @@
+using AcousticLink.App.Experiments;
 using AcousticLink.App.Protocol;
 using AcousticLink.App.Signals;
 
@@ -6,7 +7,8 @@ namespace AcousticLink.App.Visualization;
 public sealed record ReceptionDiagnosis(string Summary, string Evidence, string Configuration, string Recommendation)
 {
     public static ReceptionDiagnosis Describe(FdmTextReceiveResult result, bool singleChannel, int sampleRate,
-        int sampleCount, float? peak, DetectionSettings? settings, bool final = true, bool wavUnconfirmed = false)
+        int sampleCount, float? peak, DetectionSettings? settings, bool final = true, bool wavUnconfirmed = false,
+        RecordedReceptionSettings? options = null)
     {
         var sync = result.Synchronization;
         var acquisition = sync.SearchDiagnostics?.Acquisition;
@@ -40,12 +42,18 @@ public sealed record ReceptionDiagnosis(string Summary, string Evidence, string 
         var advice = new List<string>();
         var timing = settings?.Timing ?? TransmissionTiming.For(sync.TransmissionProfile);
         string mode = singleChannel ? "BFSK" : $"FDM · {FdmSynchronizationPresentation.CriterionLabel(sync.Criterion)}";
-        string configuration = $"{mode} · {timing.Label} · {sampleRate:N0} Hz · Hamming {(a.UsesHamming ? "activo" : "inactivo")}";
-        if (a.UsesHamming) configuration += $" · recuperación de borrados {(a.ErasureRecoveryEnabled ? "activa" : "inactiva")}";
+        bool hamming = options?.Hamming ?? a.UsesHamming;
+        bool erasures = options?.RecoverErasures ?? a.ErasureRecoveryEnabled;
+        string configuration = $"{mode} · {timing.Label} · {sampleRate:N0} Hz · Hamming {(hamming ? "activo" : "inactivo")}";
+        if (hamming) configuration += $" · recuperación de borrados {(erasures ? "activa" : "inactiva")}";
         if (settings is not null)
         {
-            configuration += $"\nSolicitud · {DetectorModeLabel(settings.Mode)} · ventana central {timing.WindowMilliseconds(settings.CentralWindow)} ms" +
+            configuration += $"\nSolicitud · {DetectorModeLabel(settings.Mode)} · ventana central {timing.WindowMilliseconds(settings.CentralWindow)} ms ({(int)settings.CentralWindow} %)" +
                 $"\nAplicación por compatibilidad · {(wavUnconfirmed ? "Fijo · WAV sin confirmar" : settings.Status(sampleRate, singleChannel))}";
+            if (options?.RequestedPreset is { } preset) configuration += $"\nPreset del Receptor · {preset}";
+            configuration += $"\nOrigen del audio · {settings.ReceptionOrigin}";
+            if (settings.Mode != DetectionMode.Fixed && (settings.Profile?.Id ?? options?.UnconfirmedCalibrationId) is Guid profileId)
+                configuration += $" · perfil de calibración candidato {profileId}";
             if (wavUnconfirmed)
                 advice.Add("Confirmá que el WAV comparte las condiciones del perfil o medí una referencia compatible.");
             else if (settings.CalibrationIssue(sampleRate, singleChannel) is { } issue)
@@ -71,11 +79,11 @@ public sealed record ReceptionDiagnosis(string Summary, string Evidence, string 
                 advice.Add("Probá una captura más larga que incluya la trama completa.");
             if (channels.Any(c => c.State is FdmTextReceiveState.InconclusiveBits or FdmTextReceiveState.InconclusiveLength))
             {
-                string options = a.UsesHamming ? "Podés probar otra ventana central."
+                string recommendation = a.UsesHamming ? "Podés probar otra ventana central."
                     : "Podés probar otra ventana central o activar Hamming en ambos equipos.";
                 if (!singleChannel && timing.Profile == TransmissionProfile.Standard)
-                    options += " Si probás Robusto, seleccionalo en ambos equipos.";
-                advice.Add(options);
+                    recommendation += " Si probás Robusto, seleccionalo en ambos equipos.";
+                advice.Add(recommendation);
             }
             if (channels.Any(c => c.CrcValid == false))
                 advice.Add("Confirmá modalidad, duración de símbolo y Hamming en ambos equipos. Podés repetir la transmisión y conservar la captura para revisar el bloque.");
@@ -137,8 +145,7 @@ public sealed record ReceptionDiagnosis(string Summary, string Evidence, string 
             evidence.Add($"Canal {name} · {payload.InconclusiveCount}/{payload.Symbols.Count} símbolos inconclusos en el bloque observado · " +
                 $"{weak} sin presencia energética suficiente · {ambiguous} sin predominancia suficiente.");
         }
-        var observed = (header?.Symbols ?? []).Concat(channel.Block?.Symbols ?? [])
-            .Select(s => s.Detection.Adaptive?.AppliedMode ?? DetectionMode.Fixed).Distinct().ToArray();
+        var observed = MeasurementTrace.ObservedModes(header, channel);
         if (observed.Length > 0)
             evidence.Add($"Canal {name} · detector observado en las decisiones disponibles: {string.Join(", ", observed.Select(DetectorModeLabel))}.");
     }

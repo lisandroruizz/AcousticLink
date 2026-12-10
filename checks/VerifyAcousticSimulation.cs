@@ -198,11 +198,15 @@ try
         "Origen digital y BER ausente explícitos.");
     Require(records[2][Col("tipo_fila")] == "agregado" && records[2][Col("pre_sin_ber")] == "2" &&
         records[2][Col("pre_cobertura_global")] == "0", "CSV registra denominadores agregados.");
+    Require(records[0][Col("origen_grabacion")] == "Simulation" && records[0][Col("ventana_central_pct")] == "60" &&
+        records[0][Col("central_detector_efectivo")] == "Fixed" && records[0][Col("detector_observado")] == "" &&
+        records[2][Col("central_detector_efectivo")] == "", "CSV distingue la configuración de la evidencia por canal y del agregado.");
     string adaptiveCsv = Path.Combine(directory.FullName, "calibracion.csv");
     AcousticSimulationExport.SaveCsv(adaptiveCsv, adaptive);
     var adaptiveText = File.ReadAllText(adaptiveCsv);
     Require(adaptiveText.Contains("calibracion_portadoras_json") && adaptiveText.Contains("AdaptiveFull") &&
-        adaptiveText.Contains("MedianAbsoluteDeviation") && !File.ReadAllText(csv).Contains("calibracion_portadoras_json"),
+        adaptiveText.Contains("MedianAbsoluteDeviation") && adaptiveText.Contains("calibracion_aplicada_id") &&
+        !File.ReadAllText(csv).Contains("calibracion_portadoras_json"),
         "CSV incluye la calibración solo para experimentos adaptativos.");
 }
 finally

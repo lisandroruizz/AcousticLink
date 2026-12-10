@@ -106,6 +106,7 @@ public static class AcousticSimulationExport
         if (adaptive)
             header = [.. header, "detector", "detector_estado", "calibracion_ms", "calibracion_rms_generado",
                 "calibracion_semilla_ruido", "calibracion_semilla_tonos", "calibracion_portadoras_json"];
+        header = [.. header, .. MeasurementTrace.Columns];
         writer.WriteLine(string.Join(",", header));
 
         int index = 0;
@@ -115,6 +116,7 @@ public static class AcousticSimulationExport
             index += group.Count;
             foreach (var trial in members)
             {
+                var options = TraceOptions(trial.Request, trial.Calibration?.Profile);
                 foreach (var channel in trial.Channels)
                 {
                     var row = Common("canal", trial.Id, group.Label, trial.Request, trial.SampleRate);
@@ -207,6 +209,7 @@ public static class AcousticSimulationExport
                     row["borrados_recuperados"] = measurement?.Hamming?.RecoveredErasures;
                     AddBits(row, "pre", measurement?.Before, measurement?.TransmittedReferenceBits.Length);
                     if (trial.Request.Hamming) AddBits(row, "post", measurement?.After, measurement?.OriginalReferenceBits.Length);
+                    AddTrace(row, options, trial.SampleRate, channel.Name == "A", channel.Header, rx);
                     Write(row);
                 }
             }
@@ -229,11 +232,24 @@ public static class AcousticSimulationExport
             aggregate["proporcion_al_menos_uno"] = group.AnyValid / (double)group.Count;
             AddTotals(aggregate, "pre", group.Before);
             if (group.Request.Hamming) AddTotals(aggregate, "post", group.After);
+            AddTrace(aggregate, TraceOptions(group.Request, null), members[0].SampleRate, null, null, null);
             Write(aggregate);
         }
 
         void Write(Dictionary<string, object?> row) =>
             writer.WriteLine(string.Join(",", header.Select(key => Cell(row.GetValueOrDefault(key)))));
+    }
+
+    private static RecordedReceptionSettings TraceOptions(AcousticSimulationRequest request, AcousticCalibrationProfile? profile) =>
+        new(request.Mode == ExperimentMode.Bfsk, request.FdmCriterion, new DetectionSettings(request.DetectionMode, profile,
+            CalibrationOrigin.Simulation, centralWindow: request.CentralWindow, transmissionProfile: request.TransmissionProfile),
+            request.Hamming, request.RecoverErasures, RequestedPreset: request.RequestedPreset);
+
+    private static void AddTrace(Dictionary<string, object?> row, RecordedReceptionSettings options, int rate, bool? channelA,
+        BfskSequenceResult? header, FdmTextChannelResult? result)
+    {
+        foreach (var (key, value) in MeasurementTrace.Columns.Zip(MeasurementTrace.Values(options, rate, channelA, header, result)))
+            row[key] = value is string description ? CsvText.Safe(description) : value;
     }
 
     private static string[] BitColumns(string prefix) =>

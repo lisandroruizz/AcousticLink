@@ -4,6 +4,7 @@
 using AcousticLink.App.Experiments;
 using AcousticLink.App.Protocol;
 using AcousticLink.App.Signals;
+using Microsoft.VisualBasic.FileIO;
 
 const int rate = 48000;
 const string device = "Entrada de prueba\nformato sintético";
@@ -41,7 +42,91 @@ foreach (var window in Enum.GetValues<SymbolWindow>())
         }
     }
 }
+CheckWindowSensitiveCapture();
+CheckCsv();
 Console.WriteLine("Equivalencia digital: BFSK/FDM, 100/200 ms, tres ventanas, Fijo/Ruido/Completo, Hamming, borrados y respaldos por canal.");
+
+static void CheckWindowSensitiveCapture()
+{
+    const int symbolSamples = rate / 10;
+    var builder = new FdmTextFrameBuilder().Build("Ho", "Mu", true);
+    var samples = new FdmBitstreamGenerator().GenerateTextFrames("Ho", "Mu", true);
+    foreach (int symbol in Enumerable.Range(FdmBitstreamGenerator.HeaderBits + 14, 14))
+    {
+        double frequency = builder.ChannelB.FrameBits[symbol] == '0'
+            ? FdmToneMixer.ChannelBBit1Frequency : FdmToneMixer.ChannelBBit0Frequency;
+        for (int offset = 0; offset < symbolSamples; offset++)
+            if (offset < 1440 || offset >= 3360)
+                samples[symbol * symbolSamples + offset] += (float)(.25 * Math.Sin(2 * Math.PI * frequency * offset / rate));
+    }
+    foreach (var window in Enum.GetValues<SymbolWindow>())
+    {
+        var settings = new RecordedReceptionSettings(false, FdmSynchronizationCriterion.Advanced,
+            new(DetectionMode.Fixed, null, CalibrationOrigin.Wav, centralWindow: window), true, true);
+        var received = settings.Receive(samples, rate);
+        var measured = new FdmExperimentAnalyzer().AnalyzeRecording(samples, rate, "Ho", "Mu", settings, "Misma señal sintética", null);
+        if (received.ChannelA.CrcValid != true || received.ChannelB.CrcValid == true != (window == SymbolWindow.Central40) ||
+            measured.ChannelB.Reception.CrcValid != received.ChannelB.CrcValid || measured.ChannelB.Reception.State != received.ChannelB.State)
+            throw new Exception($"La prueba sensible a la ventana debe recuperar B solo con 40 ms y coincidir en ambas rutas ({window}).");
+    }
+    Console.WriteLine("Mismas muestras con interferencia sintética en los bordes: B valida con 40 ms y queda sin CRC válido con 60/80 ms.");
+}
+
+static void CheckCsv()
+{
+    var reference = AdaptiveCalibration.MeasureNoise(new float[rate], rate, CalibrationMode.Bfsk, CalibrationOrigin.Wav,
+        centralWindow: SymbolWindow.Central40);
+    var profile = AdaptiveCalibration.MeasureTones(reference, AcousticCalibration.Generate(CalibrationMode.Bfsk), rate);
+    var settings = new RecordedReceptionSettings(false, FdmSynchronizationCriterion.Advanced,
+        new(DetectionMode.AdaptiveFull, profile, CalibrationOrigin.Wav, centralWindow: SymbolWindow.Central40),
+        true, true, RequestedPreset: "Personalizado");
+    var samples = new FdmBitstreamGenerator().GenerateTextFrames("Ho", "Mu", true);
+    var analyzer = new FdmExperimentAnalyzer();
+    var measured = analyzer.AnalyzeRecording(samples, rate, "Ho", "Mu", settings, "WAV sintético", FdmAmplitudeProfile.Original);
+    var rows = Csv(measured);
+    if (rows.Length != 2 || rows[0]["preset_solicitado"] != "Personalizado" || rows[0]["ventana_central_ms"] != "40" ||
+        rows[0]["ventana_central_pct"] != "40" || rows[0]["origen_grabacion"] != "Wav" ||
+        rows[0]["central_detector_efectivo"] != "AdaptiveFull" || rows[0]["calibracion_aplicada_id"] != profile.Id.ToString() ||
+        rows[0]["detector_observado"] != "AdaptiveFull" || rows[0]["texto_recibido"] != "Ho" ||
+        rows[0]["perfil_amplitud_declarado"].Length == 0 || rows[0]["central_umbral_0"].Length == 0 ||
+        rows[0]["central_compensacion_0"].Length == 0 || rows[1]["central_detector_efectivo"] != "Fixed" ||
+        rows[1]["central_motivo_respaldo"] != "perfil sin portadoras del canal B" ||
+        rows[1]["calibracion_candidata_id"] != profile.Id.ToString() || rows[1]["calibracion_aplicada_id"].Length != 0 ||
+        rows[1]["crc"] != "valido")
+        throw new Exception("El CSV debe registrar parámetros congelados y respaldo independiente por canal.");
+    var pending = settings with
+    {
+        Detection = new(DetectionMode.AdaptiveFull, null, CalibrationOrigin.Wav, centralWindow: SymbolWindow.Central40),
+        WavUnconfirmed = true, UnconfirmedCalibrationId = profile.Id
+    };
+    var pendingA = Csv(analyzer.AnalyzeRecording(samples, rate, "Ho", "Mu", pending, "WAV pendiente", null))[0];
+    if (pendingA["central_motivo_respaldo"] != "condiciones del WAV sin confirmar" ||
+        pendingA["calibracion_candidata_id"] != profile.Id.ToString() || pendingA["calibracion_aplicada_id"] != "")
+        throw new Exception("El CSV distingue el perfil pendiente de confirmación del perfil utilizado.");
+
+    var bfsk = new RecordedReceptionSettings(true, FdmSynchronizationCriterion.Reference,
+        new(DetectionMode.Fixed, null, CalibrationOrigin.Microphone), false, false);
+    var mono = Csv(analyzer.AnalyzeRecording(new BfskTextModem().Generate("Ho"), rate, "Ho", "", bfsk, "Captura sintética", null));
+    if (mono.Length != 1 || mono[0]["modalidad"] != "BFSK" || mono[0]["bfsk_rms_minimo_fijo"].Length == 0 ||
+        mono[0]["central_umbral_0"].Length != 0 || mono[0]["criterio_sincronizacion"] != "BFSK")
+        throw new Exception("BFSK exporta solo A y declara sus condiciones de energía reales.");
+    Console.WriteLine("CSV de medición: columnas por canal, modo observado, respaldo, perfil pendiente y parámetros BFSK verificados.");
+
+    static Dictionary<string, string>[] Csv(FdmExperimentResult result)
+    {
+        using var parser = new TextFieldParser(new StringReader(FdmExperimentCsv.Serialize(result)));
+        parser.SetDelimiters(";");
+        var header = parser.ReadFields()!;
+        var rows = new List<Dictionary<string, string>>();
+        while (!parser.EndOfData)
+        {
+            var fields = parser.ReadFields()!;
+            if (fields.Length != header.Length) throw new Exception("Columnas CSV incoherentes.");
+            rows.Add(header.Zip(fields).ToDictionary(pair => pair.First, pair => pair.Second));
+        }
+        return rows.ToArray();
+    }
+}
 
 static void Compare(bool bfsk, DetectionSettings detection, float[] samples, bool hamming, bool erasures,
     DetectionMode expectedA, DetectionMode expectedB)
@@ -65,6 +150,8 @@ static void Compare(bool bfsk, DetectionSettings detection, float[] samples, boo
         if (measurement.Reception.CrcValid != true || measurement.Reception.Text != text || measurement.Before?.Ber != 0 ||
             measurement.Before.Coverage != 1 || wrongReference.Reception.Text != text || wrongReference.Reception.CrcValid != true ||
             receivedChannel.UsesHamming != hamming || receivedChannel.ErasureRecoveryEnabled != erasures ||
+            hamming && !measurement.Hamming!.Traces.Select(trace => (trace.ReceivedBits, trace.DataBits))
+                .SequenceEqual(wrongReference.Hamming!.Traces.Select(trace => (trace.ReceivedBits, trace.DataBits))) ||
             !receivedChannel.Block!.Symbols.SequenceEqual(measurement.Reception.Block!.Symbols) ||
             !receivedChannel.Block.Symbols.SequenceEqual(wrongReference.Reception.Block!.Symbols) ||
             receivedChannel.Block.Symbols.Any(symbol =>

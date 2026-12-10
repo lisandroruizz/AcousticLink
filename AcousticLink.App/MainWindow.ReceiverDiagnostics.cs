@@ -101,15 +101,15 @@ public partial class MainWindow
         bool final = live?.Snapshot?.IsFinal ?? true;
         var metrics = recording.GetMetrics();
         float? peak = final && metrics.Count == sampleCount ? metrics.Peak : null;
-        PresentReceptionDiagnosis(result, IsBfskReceive, recording.SampleRate, sampleCount, peak,
+        PresentReceptionDiagnosis(result, historicalReception?.IsBfsk ?? IsBfskReceive, recording.SampleRate, sampleCount, peak,
             live?.Settings ?? historicalDetection, final,
-            wavUnconfirmed: historicalDetection is not null && WavConfirmationPending(audioSelection.Current));
+            wavUnconfirmed: historicalReception?.WavUnconfirmed ?? false, options: historicalReception);
     }
 
     private void PresentReceptionDiagnosis(FdmTextReceiveResult result, bool bfsk, int sampleRate, int sampleCount,
-        float? peak, DetectionSettings? settings, bool final, bool wavUnconfirmed = false)
+        float? peak, DetectionSettings? settings, bool final, bool wavUnconfirmed = false, RecordedReceptionSettings? options = null)
     {
-        var diagnosis = ReceptionDiagnosis.Describe(result, bfsk, sampleRate, sampleCount, peak, settings, final, wavUnconfirmed);
+        var diagnosis = ReceptionDiagnosis.Describe(result, bfsk, sampleRate, sampleCount, peak, settings, final, wavUnconfirmed, options);
         ReceptionOutcomeText.Text = diagnosis.Summary;
         ReceptionEvidenceText.Text = DescribeDiagnosis(diagnosis);
         ReceptionEvidenceExpander.Visibility = Visibility.Visible;

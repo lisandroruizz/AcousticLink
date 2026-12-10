@@ -3,6 +3,8 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AcousticLink.App.Protocol;
+using AcousticLink.App.Signals;
 
 namespace AcousticLink.App.Experiments;
 
@@ -26,7 +28,7 @@ public static class ComparisonHistory
     {
         var rows = new List<string>
         {
-            Line("tipo_fila", "id", "par_id", "fecha_utc", "modalidad", "fuente", "origen", "canal",
+            Line(["tipo_fila", "id", "par_id", "fecha_utc", "modalidad", "fuente", "origen", "canal",
                 "mensaje_esperado", "mensaje_recibido", "hamming", "recuperacion_borrados", "tasa_hz",
                 "duracion_transmision_s", "duracion_audio_analizado_s", "procesamiento_ms", "snr_configurada_db",
                 "semilla", "rms_limpio_objetivo", "rms_observado", "amplitud", "bits_utiles_esperados",
@@ -35,7 +37,7 @@ public static class ComparisonHistory
                 "tramas_esperadas", "tramas_detectadas", "tramas_validas", "crc_rechazados", "truncadas",
                 "estado", "crc", "ber_previa", "ber_posterior", "bits_comparados", "bits_incorrectos",
                 "bits_inconclusos", "bits_faltantes", "sindromes_no_nulos", "inversiones_intentadas",
-                "borrados_recuperados", "motivo_ber", "latencia_ms", "motivo_latencia")
+                "borrados_recuperados", "motivo_ber", "latencia_ms", "motivo_latencia", "cobertura_previa", .. MeasurementTrace.Columns])
         };
         foreach (var trial in trials)
         {
@@ -64,7 +66,19 @@ public static class ComparisonHistory
         if (!total && t.Mode == ExperimentMode.Bfsk && t.Source == ExperimentSource.Generated)
             channelSeconds = c!.TransmittedBits * Signals.BfskToneGenerator.DefaultBitDurationSeconds;
         double? channelRate = channelSeconds is > 0 ? usefulDelivered / channelSeconds.Value : null;
-        return Line(total ? "total" : "canal", CsvText.Safe(t.Id), CsvText.Safe(t.PairId), t.AtUtc.ToUniversalTime().ToString("O"),
+        var origin = t.Source switch
+        {
+            ExperimentSource.ImportedWav => CalibrationOrigin.Wav,
+            ExperimentSource.Microphone => CalibrationOrigin.Microphone,
+            _ => CalibrationOrigin.Simulation
+        };
+        // Comparación usa el detector fijo convencional para todos sus ensayos, incluso los históricos.
+        bool bfsk = t.Mode == ExperimentMode.Bfsk;
+        var settings = new RecordedReceptionSettings(bfsk, FdmSynchronizationCriterion.Reference,
+            new DetectionSettings(DetectionMode.Fixed, null, origin, transmissionProfile: t.TransmissionProfile),
+            t.UsesHamming, t.RecoversErasures);
+        int expected = c is null ? 0 : c.ComparedBits + c.InconclusiveBits + c.MissingBits;
+        return Line([total ? "total" : "canal", CsvText.Safe(t.Id), CsvText.Safe(t.PairId), t.AtUtc.ToUniversalTime().ToString("O"),
             t.Mode.ToString(), t.Source.ToString(), CsvText.Safe(t.SourceDescription), total ? "TOTAL" : CsvText.Safe(c!.Channel),
             total ? "" : CsvText.Safe(c!.ExpectedMessage), total ? "" : CsvText.Safe(c!.ReceivedMessage), t.UsesHamming ? "si" : "no",
             t.RecoversErasures ? "si" : "no", I(t.SampleRate), N(channelSeconds), N(t.AnalyzedAudioSeconds),
@@ -82,7 +96,10 @@ public static class ComparisonHistory
             total ? "" : I(c!.IncorrectBits), total ? "" : I(c!.InconclusiveBits), total ? "" : I(c!.MissingBits),
             total ? "" : I(c!.HammingSyndromes), total ? "" : I(c!.HammingFlips),
             total ? "" : I(c!.HammingRecoveredErasures), total ? "" : CsvText.Safe(c!.BerReason), "",
-            "No disponible: no hay marcas temporales comunes entre emisión y recepción.");
+            "No disponible: no hay marcas temporales comunes entre emisión y recepción.",
+            N(c is { HeaderDetected: true } && expected > 0 ? c.ComparedBits / (double)expected : null),
+            .. MeasurementTrace.Values(settings, t.SampleRate, total ? null : bfsk || c!.Channel == "A")
+                .Select(value => value is double number ? N(number) : Convert.ToString(value, CultureInfo.InvariantCulture))]);
     }
 
     private static string Line(params string?[] fields) =>

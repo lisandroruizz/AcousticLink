@@ -924,6 +924,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var diagnostics = StartHistoricalDiagnostics(recording);
         var settings = options.Detection;
         historicalDetection = settings;
+        historicalReception = options;
         diagnostics.Note("Detector de sesión", settings.Status(recording.SampleRate, options.IsBfsk));
         analyzing = true;
         RefreshCapture();
@@ -949,6 +950,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         finally
         {
             historicalDetection = null;
+            historicalReception = null;
             textReceiveCancellation = null;
             if (ReceivedChannelAText.Text == "Sin resultado · análisis en curso")
             {
@@ -1088,7 +1090,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ExperimentSummaryText.Text += $"\nMedición UTC: {result.AnalyzedAt:O}";
             var metrics = selected.Audio.GetMetrics();
             var diagnosis = ReceptionDiagnosis.Describe(new(result.Synchronization, result.ChannelA.Reception, result.ChannelB.Reception),
-                options.IsBfsk, result.SampleRate, metrics.Count, metrics.Peak, options.Detection, wavUnconfirmed: options.WavUnconfirmed);
+                options.IsBfsk, result.SampleRate, metrics.Count, metrics.Peak, options.Detection,
+                wavUnconfirmed: options.WavUnconfirmed, options: options);
             AnalysisSummaryHeadline.Text = diagnosis.Summary + $" · {result.AudioDurationSeconds:0.000} s de audio.";
             AnalysisDiagnosisText.Text = DescribeDiagnosis(diagnosis) + "\n\n";
             ExperimentDetailsText.Text = result.Synchronization.Reason + "\n" + string.Join("\n\n", new[] { result.ChannelA, result.ChannelB }.Select(c =>

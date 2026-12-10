@@ -21,6 +21,7 @@ public sealed record AcousticSimulationRequest(string Scenario, ExperimentMode M
     public SymbolWindow CentralWindow { get; init; } = SymbolWindow.Central60;
     public TransmissionProfile TransmissionProfile { get; init; }
     public AcousticChannelConfiguration? CalibrationChannel { get; init; }
+    public string? RequestedPreset { get; init; }
 }
 
 public sealed record AcousticReception(string Name, double? StartSeconds, int? PreambleErasures,
@@ -229,7 +230,8 @@ public static class AcousticSimulationExperiment
                 ? BfskExperimentMeasurement.Evaluate(samples, rate, request.MessageA, "A", new BfskTextModem().Build(request.MessageA, request.Hamming),
                     received, request.Hamming, request.RecoverErasures, token, detector)
                 : null;
-            channels = [new("A", received.Synchronization.StartSeconds, null, measured, received.Channel)];
+            channels = [new("A", received.Synchronization.StartSeconds, null, measured, received.Channel)
+                { Header = received.Synchronization.Header }];
         }
 
         return new(id, request, rate, metrics, Array.AsReadOnly(channels), ambiguous, diagnostics)

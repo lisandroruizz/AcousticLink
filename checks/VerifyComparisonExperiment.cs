@@ -72,6 +72,10 @@ var bfskChannel = parsedRows.Single(row => row[1] == "par-ñ-BFSK" && row[7] == 
 Require(unknownTotal[usefulColumn] == "" &&
     double.Parse(bfskChannel[durationColumn], System.Globalization.CultureInfo.InvariantCulture) < bfsk.TransmissionSeconds,
     "CSV sin referencia y denominador individual BFSK");
+Require(bfskChannel[Array.IndexOf(parsedHeader, "central_detector_efectivo")] == "Fixed" &&
+    bfskChannel[Array.IndexOf(parsedHeader, "simbolo_ms")] == "100" &&
+    unknownTotal[Array.IndexOf(parsedHeader, "origen_grabacion")] == "Wav" &&
+    unknownTotal[Array.IndexOf(parsedHeader, "cobertura_previa")] == "", "Comparación exporta configuración convencional y cobertura si procede.");
 foreach (string dangerous in new[] { "=SUMA(1;1)", "+123", "-1+2", "@SUMA(1;1)", "  =SUMA(1;1)", "\t+123", "\r\n@SUMA(1;1)" })
 {
     var changed = bfsk with { Id = dangerous, PairId = dangerous, SourceDescription = dangerous,

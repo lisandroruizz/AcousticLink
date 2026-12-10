@@ -93,6 +93,17 @@ public sealed class DetectionSettings
     private string? MismatchAt(int rate) =>
         incompatibility ?? (rate != Profile?.SampleRate ? "frecuencia de muestreo distinta" : null);
 
+    internal (AdaptiveCarrierPair? Pair, string? Fallback) DescribeWindow(int rate, bool channelA, bool central)
+    {
+        if (Mode == DetectionMode.Fixed) return (null, null);
+        if (MismatchAt(rate) is { } mismatch) return (null, mismatch);
+        var pair = channelA ? (central ? centralA : fullA) : (central ? centralB : fullB);
+        if (pair is null)
+            return (null, !channelA && Profile?.Mode == CalibrationMode.Bfsk
+                ? "perfil sin portadoras del canal B" : "ruido de referencia insuficiente");
+        return (pair, pair.Value.Mode != Mode ? "respuesta de tonos insuficiente" : null);
+    }
+
     internal AdaptiveCarrierPair? For(ToneWindow window)
     {
         if (Profile is not { } profile || window.SampleRate != profile.SampleRate) return null;

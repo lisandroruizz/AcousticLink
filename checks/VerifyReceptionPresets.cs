@@ -173,6 +173,18 @@ var thread = new Thread(() =>
         Require(Find<TextBlock>("ExperimentSummaryText").Text.Contains("Hamming sí · borrados sí") &&
             Find<TextBlock>("AnalysisDiagnosisText").Text.Contains("origen incompatible") &&
             Find<TextBlock>("AnalysisDiagnosisText").Text.Contains("200 ms"), "Análisis congela los ajustes del Receptor y explica el respaldo WAV.");
+        var field = typeof(MainWindow).GetField("lastExperiment", flags)!;
+        var measured = (FdmExperimentResult)field.GetValue(window)!;
+        string exported = FdmExperimentCsv.Serialize(measured);
+        rxWindow.SelectedItem = Find<ComboBoxItem>("ReceiverWindow40");
+        Require(FdmExperimentCsv.Serialize((FdmExperimentResult)field.GetValue(window)!) == exported,
+            "Un cambio en el Receptor no reescribe la medición exportable anterior.");
+        Call("AnalyzeExperiment_Click", window, new RoutedEventArgs());
+        Wait(() => field.GetValue(window) is FdmExperimentResult next && next.Settings?.Detection.CentralWindow == SymbolWindow.Central40);
+        Require(!ReferenceEquals(measured, field.GetValue(window)) &&
+            Find<TextBlock>("AnalysisDiagnosisText").Text.Contains("ventana central 80 ms (40 %)"),
+            "La nueva medición usa su propia ventana efectiva y lo indica en el diagnóstico.");
+        receive.SelectedIndex = 2;
         SimCall("ApplyImportedTransmission", requests[2]);
         Require(simPreset.SelectedIndex == 2, "La configuración serializada se identifica por los parámetros existentes.");
         Console.WriteLine("Configuraciones · predeterminados, variantes, Personalizado, BFSK, congelación, calibración y Análisis: OK");

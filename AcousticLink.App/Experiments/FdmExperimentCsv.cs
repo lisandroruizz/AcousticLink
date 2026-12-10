@@ -23,6 +23,8 @@ public static class FdmExperimentCsv
             "hamming_palabras_incompletas", "hamming_posiciones", "estado_recepcion", "crc", "diagnostico" });
         // Columnas nuevas al final: se conserva el orden de todas las columnas anteriores.
         header.AddRange(new[] { "recuperacion_borrados", "borrados_recuperados", "palabras_recuperadas_por_borrados", "palabras_irrecuperables", "modalidad" });
+        header.AddRange(MeasurementTrace.Columns);
+        header.AddRange(["texto_recibido", "inicio_canal_validado_ms", "borrados_preambulo", "simbolos_inconclusos_bloque"]);
         rows.Add(Line(header));
         bool bfsk = result.Settings?.IsBfsk == true;
         foreach (var channel in bfsk ? new[] { result.ChannelA } : [result.ChannelA, result.ChannelB])
@@ -46,6 +48,14 @@ public static class FdmExperimentCsv
                 CsvText.Safe(channel.Diagnostic) });
             fields.AddRange(new[] { result.ErasureRecoveryEnabled ? "si" : "no", h?.RecoveredErasures.ToString(Numbers) ?? "",
                 h?.ErasureRecoveredWords.ToString(Numbers) ?? "", h?.UnrecoverableWords.ToString(Numbers) ?? "", bfsk ? "BFSK" : "FDM" });
+            if (result.Settings is { } options)
+                fields.AddRange(MeasurementTrace.Values(options, result.SampleRate, channel.Channel == "A", syncChannel?.Header,
+                    channel.Reception).Select(TraceCell));
+            else fields.AddRange(Enumerable.Repeat("", MeasurementTrace.Columns.Length));
+            fields.AddRange([CsvText.Safe(channel.Reception.Text),
+                channel.Reception.HeaderValid ? Number(result.Synchronization.StartFor(channel.Channel == "A") * 1000) : "",
+                bfsk ? "" : syncChannel?.ToleratedPreambleErasures?.ToString(Numbers) ?? "",
+                channel.Reception.Block?.InconclusiveCount.ToString(Numbers) ?? ""]);
             rows.Add(Line(fields));
         }
         return string.Join("\r\n", rows) + "\r\n";
@@ -60,5 +70,13 @@ public static class FdmExperimentCsv
             Number(comparison.Coverage), comparison.ObservedBits });
     }
     private static string Number(double? value) => value?.ToString("G17", Numbers) ?? "";
+    private static string TraceCell(object? value) => value switch
+    {
+        null => "",
+        bool flag => flag ? "si" : "no",
+        double number => Number(number),
+        string description => CsvText.Safe(description),
+        _ => value.ToString() ?? ""
+    };
     private static string Line(IEnumerable<string> fields) => string.Join(";", fields.Select(f => "\"" + f.Replace("\"", "\"\"") + "\""));
 }

@@ -3,7 +3,8 @@ using AcousticLink.App.Signals;
 namespace AcousticLink.App.Protocol;
 
 public sealed record RecordedReceptionSettings(bool IsBfsk, FdmSynchronizationCriterion Criterion,
-    DetectionSettings Detection, bool Hamming, bool RecoverErasures, bool WavUnconfirmed = false, string? RequestedPreset = null)
+    DetectionSettings Detection, bool Hamming, bool RecoverErasures, bool WavUnconfirmed = false, string? RequestedPreset = null,
+    Guid? UnconfirmedCalibrationId = null)
 {
     internal FdmFrameSynchronizer CreateFdmSynchronizer() => new(Criterion, new FdmToneDetector(settings: Detection));
 
