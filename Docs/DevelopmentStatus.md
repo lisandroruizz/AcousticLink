@@ -1,5 +1,11 @@
 # Estado de desarrollo de AcousticLink
 
+## Presentación institucional · 16-12-2026
+
+- **Acerca de** reúne los datos académicos, la autoría, la versión del ensamblado y los accesos al manual local y al repositorio. El menú lateral usa el pie nativo de WPF UI y oculta la identificación institucional cuando se contrae.
+- Aprobaron la compilación Release, `VerifyAboutWorkspace`, `VerifyWpfDashboard` y `VerifyCompactLayout`. Se revisaron renders a 1366 × 768, a 820 × 600 con la barra lateral expandida y contraída, y a 1093 × 614 como equivalencia lógica del 125 %. Una publicación aislada verificó la copia del PDF cuando está presente.
+- Para incorporar el manual definitivo, colocar `AcousticLink.App/Documentation/Manual_de_usuario_AcousticLink.pdf` y volver a publicar. El [README](../README.md) documenta la instalación y el empaquetado dependiente de .NET Desktop Runtime 10 x64.
+
 ## Instrumentación experimental · 10-12-2026
 
 La Release integra `fix/analysis-reception-consistency` (`20eea63`), `feature/calibration-persistence` (`65bae74`) y `feature/measurement-traceability` (`1976244`).
