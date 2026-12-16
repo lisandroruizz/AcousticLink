@@ -6,6 +6,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>$(Version).0</AssemblyVersion>
+    <FileVersion>$(AssemblyVersion)</FileVersion>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>AcousticLink</Product>
+    <Description>Módem acústico digital para la transmisión de mensajes de texto entre computadoras mediante modulación BFSK y multiplexación por división de frecuencia FDM.</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,6 +20,9 @@
     <PackageReference Include="NAudio" Version="3.3.0" />
     <None Update="Documentation/Manual_de_usuario_AcousticLink.pdf"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../Ejemplos/prueba-HM.wav" Link="Ejemplos/prueba-HM.wav"
+          Condition="Exists('../Ejemplos/prueba-HM.wav')" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="LEEME.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

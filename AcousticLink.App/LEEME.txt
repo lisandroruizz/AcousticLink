@@ -1,0 +1,15 @@
+AcousticLink 2.0.0 · Windows x64
+
+1. Extraiga todo el ZIP en una carpeta nueva.
+2. Ejecute AcousticLink.App.exe y conserve juntos los archivos extraídos.
+   Esta distribución autocontenida incluye el entorno de ejecución de .NET.
+3. Abra Acerca de → Abrir manual de usuario para consultar el PDF.
+
+Prueba digital rápida
+En Receptor, seleccione FDM y Estándar. Abra Ejemplos/prueba-HM.wav
+con Abrir WAV y pulse Analizar grabación. Debe aparecer H en el canal A
+y M en el canal B, ambos con CRC válido. No se necesita usar el micrófono.
+
+Universidad Tecnológica Nacional · Facultad Regional Tucumán
+Trabajo Final Integrador de Comunicaciones · 3K3 · 2026
+Lisandro Ruiz e Iriel Pérez Silva

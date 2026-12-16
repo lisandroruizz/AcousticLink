@@ -64,6 +64,9 @@ BenchmarkDotNet.Artifacts/
 project.lock.json
 project.fragment.lock.json
 artifacts/
+/EntregaFinal/
+*.zip
+*.zip.sha256
 
 # Tye
 .tye/
