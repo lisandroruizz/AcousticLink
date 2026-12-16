@@ -1,5 +1,11 @@
 # Estado de desarrollo de AcousticLink
 
+## Cierre de la versión estable 2.0.0
+
+- La entrega sucede a las candidatas `v2.0.0-rc.1` y `v2.0.0-rc.2`. Incluye el manual ilustrado, el informe público, capturas de la interfaz y el ejemplo digital H/M de 7,2 s.
+- La candidata compiló en Release con cero advertencias y errores. Aprobaron los 66 programas `checks/Verify*.cs`. En una extracción limpia del ZIP autocontenido se verificaron el arranque WPF, el runtime local, la versión, el manual y la recuperación de H/M con CRC válido en ambos canales.
+- El informe conserva el ensayo físico histórico del aula vacía y sus limitaciones. Quedan pendientes mediciones repetidas del alcance y del desempeño con ocupación. El cierre de la distribución se verificó sin capturar ni emitir sonido.
+
 ## Presentación institucional · 16-12-2026
 
 - **Acerca de** reúne los datos académicos, la autoría, la versión del ensamblado y los accesos al manual local y al repositorio. El menú lateral usa el pie nativo de WPF UI y oculta la identificación institucional cuando se contrae.
