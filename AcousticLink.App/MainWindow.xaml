@@ -7,13 +7,53 @@
       <TextBlock Text=" · " Foreground="#8094AF"/><TextBlock Text="{Binding Text, ElementName=GeneralStateText}" FontSize="12" Foreground="#AABBD0"/>
     </StackPanel>
     <ui:NavigationView x:Name="WorkspaceNavigation" Grid.Row="1" Background="{StaticResource PageBrush}" HeaderVisibility="Collapsed" AlwaysShowHeader="False" FrameMargin="0" PaneDisplayMode="Left" IsPaneOpen="True" OpenPaneLength="184" CompactPaneLength="52" IsBackButtonVisible="Collapsed" IsPaneToggleVisible="True">
+      <ui:NavigationView.Resources>
+        <DataTemplate x:Key="WorkspaceNavigationLabel">
+          <TextBlock Text="{Binding}">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                <Setter Property="TextWrapping" Value="NoWrap"/>
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsPaneOpen, RelativeSource={RelativeSource AncestorType=ui:NavigationView}}" Value="False">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </DataTemplate>
+      </ui:NavigationView.Resources>
       <ui:NavigationView.MenuItems>
-        <ui:NavigationViewItem Content="Panel general" Tag="0" Icon="{ui:SymbolIcon Home24}" Click="Navigation_Click" ToolTip="Panel general"/>
-        <ui:NavigationViewItem Content="Emisor" Tag="1" Icon="{ui:SymbolIcon Send24}" Click="Navigation_Click" ToolTip="Emisor"/>
-        <ui:NavigationViewItem Content="Receptor" Tag="2" Icon="{ui:SymbolIcon Mic24}" Click="Navigation_Click" ToolTip="Receptor"/>
-        <ui:NavigationViewItem Content="Análisis" Tag="3" Icon="{ui:SymbolIcon Search24}" Click="Navigation_Click" ToolTip="Análisis"/>
-        <ui:NavigationViewItem Content="Calibración" Tag="4" Icon="{ui:SymbolIcon Mic24}" Click="Navigation_Click" ToolTip="Calibración acústica"/>
+        <ui:NavigationViewItem Content="Panel general" Tag="0" Icon="{ui:SymbolIcon Home24}" Click="Navigation_Click" ToolTip="Panel general" ContentTemplate="{StaticResource WorkspaceNavigationLabel}"/>
+        <ui:NavigationViewItem Content="Emisor" Tag="1" Icon="{ui:SymbolIcon Send24}" Click="Navigation_Click" ToolTip="Emisor" ContentTemplate="{StaticResource WorkspaceNavigationLabel}"/>
+        <ui:NavigationViewItem Content="Receptor" Tag="2" Icon="{ui:SymbolIcon Mic24}" Click="Navigation_Click" ToolTip="Receptor" ContentTemplate="{StaticResource WorkspaceNavigationLabel}"/>
+        <ui:NavigationViewItem Content="Análisis" Tag="3" Icon="{ui:SymbolIcon Search24}" Click="Navigation_Click" ToolTip="Análisis" ContentTemplate="{StaticResource WorkspaceNavigationLabel}"/>
+        <ui:NavigationViewItem Content="Calibración" Tag="4" Icon="{ui:SymbolIcon Mic24}" Click="Navigation_Click" ToolTip="Calibración acústica" ContentTemplate="{StaticResource WorkspaceNavigationLabel}"/>
       </ui:NavigationView.MenuItems>
+      <ui:NavigationView.FooterMenuItems>
+        <ui:NavigationViewItem x:Name="AboutNavigationItem" Content="Acerca de" Tag="5" Icon="{ui:SymbolIcon Info24}"
+                               Click="Navigation_Click" ToolTip="Acerca de" AutomationProperties.Name="Acerca de"
+                               ContentTemplate="{StaticResource WorkspaceNavigationLabel}"/>
+      </ui:NavigationView.FooterMenuItems>
+      <ui:NavigationView.PaneFooter>
+        <Border x:Name="InstitutionalFooter" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0"
+                Margin="12,4,3,0" Padding="4,8,0,10" IsHitTestVisible="False">
+          <Border.Style>
+            <Style TargetType="Border">
+              <Setter Property="Visibility" Value="Collapsed"/>
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsPaneOpen, ElementName=WorkspaceNavigation}" Value="True">
+                  <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Border.Style>
+          <StackPanel>
+            <TextBlock Text="UTN · Facultad Regional Tucumán" Style="{StaticResource Caption}" FontSize="11"/>
+            <TextBlock Text="Comunicaciones · 3K3 · 2026" Style="{StaticResource Caption}" FontSize="11" Margin="0,3,0,0"/>
+          </StackPanel>
+        </Border>
+      </ui:NavigationView.PaneFooter>
       <ui:NavigationView.ContentOverlay>
     <TabControl x:Name="MainSectionsTabs" Margin="12,4,12,0" SelectionChanged="WorkspaceSection_Changed" Background="Transparent" BorderThickness="0" SelectedIndex="0">
       <TabControl.RenderTransform><TranslateTransform/></TabControl.RenderTransform>
@@ -675,6 +715,7 @@
           </StackPanel></ScrollViewer>
         </Grid>
       </TabItem>
+      <TabItem Header="Acerca de"><local:AboutView x:Name="AboutWorkspace"/></TabItem>
     </TabControl>
       </ui:NavigationView.ContentOverlay>
     </ui:NavigationView>

@@ -50,9 +50,22 @@ var thread = new Thread(() =>
         var after = FdmExperimentAnalyzer.Compare("0000", "00??");
         var reception = new FdmTextChannelResult(FdmTextReceiveState.InconclusiveBits, true, 4, null, null, null, "Incompleto");
         var channel = new FdmChannelExperiment("A", "a", "0000", "00000000", before, after, null, reception, "");
-        ((MetricsView)window.FindName("MetricsAView")).Show(channel, true);
+        var metricsA = (MetricsView)window.FindName("MetricsAView");
+        metricsA.Show(channel, true);
         ((MetricsView)window.FindName("MetricsBView")).Show(channel with { Channel = "B" }, true);
         Pump();
+        var metricsPanel = (StackPanel)((Grid)metricsA.Content).Children[0];
+        var visibleResult = metricsPanel.Children[0];
+        ((Wpf.Ui.Controls.NavigationViewItem)window.FindName("AboutNavigationItem"))
+            .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Pump();
+        Require(Equals(((TabItem)tabs.SelectedItem).Header, "Acerca de"), "Acerca de accesible desde Análisis");
+        var nav = (Wpf.Ui.Controls.NavigationView)window.FindName("WorkspaceNavigation");
+        ((Wpf.Ui.Controls.NavigationViewItem)nav.MenuItems[3]!)
+            .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Pump();
+        Require(metricsA.IsVisible && ReferenceEquals(metricsPanel.Children[0], visibleResult),
+            "El resultado de Análisis se conserva al volver de Acerca de");
         var summary = (Grid)inner.Items.Cast<TabItem>().Single(t => Equals(t.Header, "Resumen")).Content;
         Require(summary.ActualWidth > 1000 && summary.ActualHeight > 250, "Resumen usa ancho y alto disponibles");
         // El bloque de configuración está cerrado al entrar; los resultados son la vista principal.
@@ -63,7 +76,9 @@ var thread = new Thread(() =>
             Require(summary.ActualWidth > size.Width - 280 && summary.ActualHeight > 100, "Área de trabajo sin desbordamiento horizontal en tamaños de escritorio y equivalencia lógica del 125 %");
         }
         foreach (TabItem tab in inner.Items) { inner.SelectedItem = tab; Pump(); }
-        Require(tabs.Items.Count == 5, "Se preservan las cinco secciones principales");
+        Require(tabs.Items.Cast<TabItem>().Select(tab => tab.Header?.ToString()).SequenceEqual(
+            new[] { "Panel general", "Emisor", "Receptor", "Análisis", "Calibración acústica", "Acerca de" }),
+            "Se preservan las cinco secciones operativas y Acerca de se agrega al final");
         // Resultados de integración sintética, etiquetados como tales en las capturas opcionales.
         window.Width = 1366; window.Height = 768;
         var samples = new AcousticLink.App.Signals.FdmBitstreamGenerator().GenerateTextFrames("Hola", "Mundo", true);

@@ -135,7 +135,9 @@ public partial class MainWindow
     {
         ActiveSectionText.Text = ((TabItem)MainSectionsTabs.SelectedItem).Header.ToString();
         bool motion = animate && SystemParameters.ClientAreaAnimation;
-        foreach (var item in WorkspaceNavigation.MenuItems.OfType<NavigationViewItem>())
+        var navigationItems = WorkspaceNavigation.MenuItems.OfType<NavigationViewItem>()
+            .Concat(WorkspaceNavigation.FooterMenuItems.OfType<NavigationViewItem>());
+        foreach (var item in navigationItems)
         {
             bool active = item.Tag?.ToString() == MainSectionsTabs.SelectedIndex.ToString();
             item.IsActive = active;

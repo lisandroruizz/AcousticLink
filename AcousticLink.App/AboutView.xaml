@@ -1,0 +1,80 @@
+<UserControl x:Class="AcousticLink.App.AboutView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             IsVisibleChanged="AboutView_IsVisibleChanged">
+    <ScrollViewer x:Name="AboutScroll" Background="{StaticResource PageBrush}"
+                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="820" Margin="18,16,18,16">
+            <Border Background="{StaticResource ResultSurfaceBrush}" BorderBrush="{StaticResource LineBrush}"
+                    BorderThickness="0,0,0,1" Padding="22,16,22,16">
+                <StackPanel>
+                    <TextBlock Text="AcousticLink" FontSize="40" FontWeight="SemiBold"
+                               AutomationProperties.HeadingLevel="Level1"/>
+                    <TextBlock Text="Módem acústico digital" Foreground="{StaticResource ChannelABrush}"
+                               FontSize="18" FontWeight="SemiBold" Margin="0,1,0,8"/>
+                    <TextBlock FontSize="14" Text="Sistema de comunicación digital que permite transmitir y recibir mensajes de texto mediante señales acústicas, utilizando modulación BFSK y multiplexación por división de frecuencia FDM."/>
+                </StackPanel>
+            </Border>
+
+            <Grid Margin="22,16,22,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="2*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,14,0">
+                    <TextBlock Text="Trabajo Final Integrador" FontWeight="SemiBold" Foreground="{StaticResource HammingBrush}"
+                               AutomationProperties.HeadingLevel="Level2" Margin="0,0,0,6"/>
+                    <TextBlock Text="Universidad Tecnológica Nacional" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="Facultad Regional Tucumán" Style="{StaticResource Caption}" Margin="0,2,0,8"/>
+                    <TextBlock Text="Ingeniería en Sistemas de Información" Margin="0,0,0,3"/>
+                    <TextBlock Text="Comunicaciones" Margin="0,0,0,3"/>
+                    <TextBlock Text="Comisión 3K3 · Ciclo lectivo 2026" Style="{StaticResource Caption}"/>
+                </StackPanel>
+                <Border Grid.Column="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0" Padding="18,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Integrantes" FontWeight="SemiBold" Foreground="{StaticResource HammingBrush}"
+                                   AutomationProperties.HeadingLevel="Level2" Margin="0,0,0,6"/>
+                        <TextBlock Text="Lisandro Ruiz" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                        <TextBlock Text="Iriel Pérez Silva" FontSize="16" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Border Margin="22,0" Padding="0,12,0,11" BorderBrush="{StaticResource LineBrush}"
+                    BorderThickness="0,1,0,1">
+                <StackPanel>
+                    <WrapPanel>
+                        <Button x:Name="ManualButton" Style="{StaticResource Primary}" Click="OpenManual_Click"
+                                IsEnabled="False" Margin="0,0,8,6" AutomationProperties.Name="Abrir manual de usuario">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="BookOpen24" FontSize="16" Margin="0,0,8,0"/>
+                                <TextBlock Text="Abrir manual de usuario"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RepositoryButton" Click="OpenRepository_Click" Margin="0,0,0,6"
+                                AutomationProperties.Name="Ver repositorio en GitHub">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Open24" FontSize="16" Margin="0,0,8,0"/>
+                                <TextBlock Text="Ver repositorio en GitHub"/>
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                    <TextBlock x:Name="ManualAvailabilityText" Text="Manual no disponible en esta instalación"
+                               Style="{StaticResource Caption}"/>
+                    <TextBlock x:Name="ExternalOpenError" Style="{StaticResource Caption}" Foreground="{StaticResource ErrorBrush}"
+                               Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Margin="22,12,22,0">
+                <TextBlock x:Name="VersionText" Style="{StaticResource SignalStudioHeading}"
+                           AutomationProperties.HeadingLevel="Level2" Margin="0,0,0,4"/>
+                <TextBlock Text="C# · .NET 10 · Windows Presentation Foundation (WPF) · WPF UI · NAudio"
+                           Style="{StaticResource Caption}"/>
+                <TextBlock Text="Desarrollo asistido por OpenAI Codex." Style="{StaticResource Caption}"
+                           FontSize="12" Margin="0,6,0,0"/>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
